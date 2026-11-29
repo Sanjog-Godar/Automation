@@ -120,6 +120,59 @@ export function calculateAlternatingAvgKm(
   return Math.round(sum / count);
 }
 
+/**
+ * Decomposes an extra tip note into whether it came from Upaye and the clean location note.
+ * Mirrors Flutter `ExtraTripDialog.parseUpayeNote`.
+ */
+export function parseUpayeNote(rawNote?: string | null): { isUpaye: boolean; cleanNote: string } {
+  if (!rawNote || rawNote.trim().length === 0) {
+    return { isUpaye: false, cleanNote: '' };
+  }
+  const trimmed = rawNote.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (lower === 'upaye' || lower === 'upaya' || trimmed === 'उपाय') {
+    return { isUpaye: true, cleanNote: '' };
+  }
+
+  const prefixes = [
+    'upaye - ',
+    'upaya - ',
+    'upaye: ',
+    'upaya: ',
+    'उपाय - ',
+    'उपाय: ',
+    'upaye ',
+    'upaya ',
+    'उपाय ',
+  ];
+
+  for (const prefix of prefixes) {
+    if (lower.startsWith(prefix) || trimmed.startsWith(prefix)) {
+      return { isUpaye: true, cleanNote: trimmed.slice(prefix.length).trim() };
+    }
+  }
+
+  if (lower.startsWith('[upaye]') || lower.startsWith('[upaya]') || trimmed.startsWith('[उपाय]')) {
+    const closeIdx = trimmed.indexOf(']');
+    return { isUpaye: true, cleanNote: trimmed.slice(closeIdx + 1).trim() };
+  }
+
+  return { isUpaye: false, cleanNote: trimmed };
+}
+
+/**
+ * Formats an extra tip note for database persistence based on the Upaye toggle state.
+ * Mirrors Flutter `ExtraTripDialog.formatUpayeNote`.
+ */
+export function formatUpayeNote(isUpaye: boolean, note?: string | null): string | null {
+  const clean = (note ?? '').trim();
+  if (!isUpaye) {
+    return clean.length > 0 ? clean : null;
+  }
+  return clean.length > 0 ? `Upaye - ${clean}` : 'Upaye';
+}
+
 export function calculateMonthlySummary(logs: AttendanceLog[]): MonthlySummary {
   let totalPresentDays = 0;
   let totalReplacementDays = 0;

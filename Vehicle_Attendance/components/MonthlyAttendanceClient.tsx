@@ -8,6 +8,8 @@ import {
   calculateAlternatingAvgKm,
   getEffectiveReplacementCost,
   isAutoCalculatedReplaceKm,
+  parseUpayeNote,
+  formatUpayeNote,
   DAILY_WAGE,
   REPLACEMENT_DEDUCTION,
 } from "@/lib/attendance";
@@ -403,6 +405,7 @@ export function MonthlyAttendanceClient() {
     log_date: string;
     note: string;
     amount: string;
+    isUpaye: boolean;
   } | null>(null);
 
   const [kmModal, setKmModal] = useState<{
@@ -807,13 +810,15 @@ export function MonthlyAttendanceClient() {
       return;
     }
     
+    const parsed = parseUpayeNote(log.extra_tip_note);
     setTipModal({
       log_date: log.log_date,
-      note: (log.extra_tip_note ?? "") as string,
+      note: parsed.cleanNote,
       amount:
         log.extra_tip_amount != null && !Number.isNaN(log.extra_tip_amount)
           ? String(log.extra_tip_amount)
           : "",
+      isUpaye: parsed.isUpaye,
     });
   };
 
@@ -821,10 +826,13 @@ export function MonthlyAttendanceClient() {
     if (!tipModal) return;
     const current = fullMonthLogs.find((l) => l.log_date === tipModal.log_date)!;
     const { isUnselected, ...cleanLog } = current;
+    const formattedNote = formatUpayeNote(tipModal.isUpaye, tipModal.note);
+    const amountVal = tipModal.amount ? Number(tipModal.amount) : 0;
     mutation.mutate({
       ...cleanLog,
-      extra_tip_amount: tipModal.amount ? Number(tipModal.amount) : 0,
-      extra_tip_note: tipModal.note || null,
+      extra_tip_amount: amountVal,
+      extra_tip_note: formattedNote,
+      extra_trip_income: amountVal,
     });
     setTipModal(null);
   };
@@ -1271,133 +1279,232 @@ export function MonthlyAttendanceClient() {
       const tableEndY = (doc as any).lastAutoTable.finalY || yPos;
       yPos = tableEndY + 12;
       
-      // Extra Tips Section
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(12);
-      doc.text("Extra Tips", 14, yPos);
-      yPos += 7;
-      
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(10);
-      
-      // Get all tips and calculate total
-      const tipsData = logsUpToToday.filter(log => 
-        log.extra_tip_amount && log.extra_tip_amount > 0
+      // Separate Upaye vs Solo Extra Tips and Advances (exact match with Mobile App)
+      const tipsData = logsUpToToday.filter(
+        (log) => (log.extra_tip_amount ?? log.extra_trip_income ?? 0) > 0
       );
-      
-      let calculatedTipsTotal = 0;
-      
-      if (tipsData.length > 0) {
-        tipsData.forEach((tip, index) => {
-          const adDate = new Date(tip.log_date);
-          const nepaliDate = new NepaliDate(adDate);
-          
-          // Format dates
-          const nepaliDateStr = String(nepaliDate.getDate()) + " " + 
-                                NEPALI_MONTHS_ENGLISH[nepaliDate.getMonth()] + " " + 
-                                String(nepaliDate.getYear());
-          const adDateStr = String(adDate.getDate()) + " " + 
-                           adDate.toLocaleString('en-US', { month: 'short' }) + " " + 
-                           String(adDate.getFullYear());
-          
-          const destination = tip.extra_tip_note || "No destination";
-          const amount = tip.extra_tip_amount || 0;
-          calculatedTipsTotal += amount;
-          
-          const tipLine = String(index + 1) + ". " + destination + 
-                         " (" + nepaliDateStr + " / " + adDateStr + ")   Rs " + 
-                         String(amount);
-          
-          const tipLines = doc.splitTextToSize(tipLine, pageWidth - 28);
-          doc.text(tipLines, 14, yPos);
-          yPos += tipLines.length * 5;
-        });
-        
-        yPos += 5;
-        
-        // Total Tips Amount
-        doc.setFont("helvetica", "bold");
-        doc.text("Total Tips Amount: Rs " + String(calculatedTipsTotal), 14, yPos);
-      } else {
-        doc.text("No extra tips recorded", 14, yPos);
-        yPos += 5;
+
+      let upayeTipIncome = 0;
+      let soloTipIncome = 0;
+      let totalAdvanceReceived = 0;
+
+      for (const log of logsUpToToday) {
+        const tip = log.extra_tip_amount ?? log.extra_trip_income ?? 0;
+        if (tip > 0) {
+          const parsed = parseUpayeNote(log.extra_tip_note);
+          if (parsed.isUpaye) {
+            upayeTipIncome += tip;
+          } else {
+            soloTipIncome += tip;
+          }
+        }
+        if (log.advance_amount && log.advance_amount > 0) {
+          totalAdvanceReceived += log.advance_amount;
+        }
       }
-      
+
       // Final calculation note
-      yPos += 10;
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
       doc.text("Calculated by earning from total present days - Replace Days", 14, yPos);
-      
-      // TDS Calculation Section
       yPos += 10;
+
+      // Final Settlement Section (exact match with Mobile App PDF)
       doc.setFont("helvetica", "bold");
       doc.setFontSize(12);
       doc.text("Final Settlement", 14, yPos);
-      
-      yPos += 8;
+      yPos += 7;
+
+      const TDS_RATE = 0.015; // 1.5% on totalEarning
+      const tdsAmount = Math.round(totalEarning * TDS_RATE);
+      const totalBeforeTDS = totalEarning + upayeTipIncome;
+      const netIncomeAfterTDS = totalBeforeTDS - tdsAmount;
+      const remainingReceivable = Math.max(0, netIncomeAfterTDS - totalAdvanceReceived);
+      const totalEarnings = netIncomeAfterTDS + soloTipIncome;
+
       doc.setFont("helvetica", "normal");
       doc.setFontSize(10);
-      
-      // Calculate TDS (1.5% of total earning)
-      const TDS_RATE = 0.015; // 1.5%
-      const tdsAmount = Math.round(totalEarning * TDS_RATE);
-      const totalBeforeTDS = totalEarning + calculatedTipsTotal + summaryUpToToday.totalExtraIncome;
-      const finalTotal = totalBeforeTDS - tdsAmount;
-      
-      // Display breakdown
       doc.text("Total Earning (from attendance): Rs " + String(totalEarning), 14, yPos);
       yPos += 6;
-      doc.text("Extra Tips: Rs " + String(calculatedTipsTotal), 14, yPos);
-      yPos += 6;
-      if (summaryUpToToday.totalExtraIncome > 0) {
-        doc.text("Extra Trip Income: Rs " + String(summaryUpToToday.totalExtraIncome), 14, yPos);
+
+      if (upayeTipIncome > 0) {
+        doc.text("Extra Tip (Upaye): Rs " + String(upayeTipIncome), 14, yPos);
         yPos += 6;
       }
-      doc.text("Gross Total: Rs " + String(totalBeforeTDS), 14, yPos);
-      yPos += 8;
-      
-      // TDS Deduction with red color
-      doc.setTextColor(220, 38, 38); // Red color for deduction
-      doc.text("Less: TDS @ 1.5%: Rs " + String(tdsAmount), 14, yPos);
-      doc.setTextColor(0, 0, 0); // Reset to black
-      
-      yPos += 10;
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(14);
-      doc.setTextColor(22, 163, 74); // Green color for net income
-      doc.text("Net Income (After TDS): Rs " + String(finalTotal), 14, yPos);
-      doc.setTextColor(0, 0, 0); // Reset to black
 
-      // Replace Day Auto-Calculated KM Notification (Highlighted in Red)
-      const autoReplaceKmLogs = logsUpToToday.filter(isAutoCalculatedReplaceKm);
-      if (autoReplaceKmLogs.length > 0) {
-        yPos += 12;
+      doc.text("Gross Total: Rs " + String(totalBeforeTDS), 14, yPos);
+      yPos += 6;
+
+      doc.setTextColor(220, 38, 38);
+      doc.text("Less: TDS @ 1.5%: - Rs " + String(tdsAmount), 14, yPos);
+      doc.setTextColor(0, 0, 0);
+      yPos += 7;
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      if (soloTipIncome === 0 && totalAdvanceReceived === 0) {
+        doc.setTextColor(22, 163, 74);
+        doc.setFontSize(13);
+      }
+      doc.text("Net Income (After TDS): Rs " + String(netIncomeAfterTDS), 14, yPos);
+      doc.setTextColor(0, 0, 0);
+      yPos += 7;
+
+      if (totalAdvanceReceived > 0) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(10);
+        doc.setTextColor(220, 38, 38);
+        doc.text("Less: Amount Received Earlier: - Rs " + String(totalAdvanceReceived), 14, yPos);
+        yPos += 6;
+
         doc.setFont("helvetica", "bold");
         doc.setFontSize(11);
-        doc.setTextColor(220, 38, 38);
-        doc.text("Replace Day Auto-Calculated KM Notice (Alternating-Day Avg):", 14, yPos);
+        doc.setTextColor(37, 99, 235);
+        doc.text("Remaining to Receive from Company: Rs " + String(remainingReceivable), 14, yPos);
+        doc.setTextColor(0, 0, 0);
+        yPos += 7;
+      }
+
+      if (soloTipIncome > 0) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(10);
+        doc.text("Extra Tip (Solo): Rs " + String(soloTipIncome), 14, yPos);
+        yPos += 6;
+      }
+
+      if (soloTipIncome > 0 || totalAdvanceReceived > 0) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(13);
+        doc.setTextColor(22, 163, 74);
+        doc.text("Total Earnings: Rs " + String(totalEarnings), 14, yPos);
+        doc.setTextColor(0, 0, 0);
+        yPos += 8;
+      }
+
+      // Monthly Running Summary Table (matching Mobile App PDF, with Red Highlight for Replace Avg KM)
+      const pdfKmLogs = fullMonthLogs
+        .filter((log) => !log.isUnselected && log.km_total != null && log.km_total > 0)
+        .sort((a, b) => a.log_date.localeCompare(b.log_date));
+      const totalMonthKm = pdfKmLogs.reduce((sum, item) => sum + (item.km_total ?? 0), 0);
+
+      yPos += 6;
+      if (yPos > 235) {
+        doc.addPage();
+        yPos = 20;
+      }
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(12);
+      doc.setTextColor(0, 0, 0);
+      doc.text("Monthly Running Summary", 14, yPos);
+      yPos += 5;
+
+      const kmTableBody: any[] =
+        pdfKmLogs.length === 0
+          ? [['No odometer records for this month', '-', '-', '-']]
+          : [
+              ...pdfKmLogs.map((item) => {
+                const adDate = new Date(item.log_date);
+                const nd = new NepaliDate(adDate);
+                const bsDateStr = `${nd.getDate()} ${NEPALI_MONTHS_ENGLISH[nd.getMonth()]} ${nd.getYear()} (${item.log_date})`;
+                const isAutoReplace = isAutoCalculatedReplaceKm(item);
+                return [
+                  bsDateStr,
+                  isAutoReplace ? 'Replace' : String(item.km_start ?? 0),
+                  isAutoReplace ? 'Avg' : String(item.km_end ?? 0),
+                  `${item.km_total ?? 0} km`,
+                ];
+              }),
+              ['Month Total', '', '', `${totalMonthKm} km`],
+            ];
+
+      autoTable(doc, {
+        startY: yPos,
+        head: [['Date', 'Start', 'End', 'Total']],
+        body: kmTableBody,
+        theme: 'grid',
+        styles: { fontSize: 9, cellPadding: 2.5 },
+        headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: 'bold' },
+        columnStyles: {
+          0: { halign: 'left' },
+          1: { halign: 'center' },
+          2: { halign: 'center' },
+          3: { halign: 'right', fontStyle: 'bold' },
+        },
+        didParseCell: (data) => {
+          if (data.section === 'body' && pdfKmLogs.length > 0) {
+            if (data.row.index === pdfKmLogs.length) {
+              data.cell.styles.fillColor = [239, 246, 255];
+              data.cell.styles.fontStyle = 'bold';
+            } else if (isAutoCalculatedReplaceKm(pdfKmLogs[data.row.index])) {
+              data.cell.styles.fillColor = [254, 226, 226];
+              data.cell.styles.textColor = [153, 27, 27];
+              data.cell.styles.fontStyle = 'bold';
+            }
+          }
+        },
+      });
+
+      yPos = ((doc as any).lastAutoTable?.finalY || yPos) + 10;
+
+      // Tips Record Table (matching Mobile App PDF, with Upaye vs Solo)
+      if (tipsData.length > 0) {
+        if (yPos > 235) {
+          doc.addPage();
+          yPos = 20;
+        }
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(12);
+        doc.setTextColor(0, 0, 0);
+        doc.text("Tips Record", 14, yPos);
         yPos += 5;
 
-        const replaceKmRows = autoReplaceKmLogs.map((log) => {
-          const d = new Date(log.log_date);
-          const nd = new NepaliDate(d);
-          const bsStr = `${nd.getDate()} ${NEPALI_MONTHS_ENGLISH[nd.getMonth()]} ${nd.getYear()}`;
-          return [
-            `${bsStr} (${log.log_date})`,
-            `Rs ${getEffectiveReplacementCost(log)}`,
-            `${log.km_total} km (Auto Avg)`,
-          ];
-        });
+        const totalTips = tipsData.reduce(
+          (sum, t) => sum + (t.extra_tip_amount ?? t.extra_trip_income ?? 0),
+          0
+        );
+
+        const tipTableBody: any[] = [
+          ...tipsData.map((item) => {
+            const adDate = new Date(item.log_date);
+            const nd = new NepaliDate(adDate);
+            const bsDateStr = `${nd.getDate()} ${NEPALI_MONTHS_ENGLISH[nd.getMonth()]} ${nd.getYear()} (${item.log_date})`;
+            const parsed = parseUpayeNote(item.extra_tip_note);
+            const amt = item.extra_tip_amount ?? item.extra_trip_income ?? 0;
+            return [
+              bsDateStr,
+              parsed.cleanNote || '-',
+              parsed.isUpaye ? 'Upaye' : 'Solo',
+              `Rs ${amt}`,
+            ];
+          }),
+          ['Total Month Tips', '', '', `Rs ${totalTips}`],
+        ];
 
         autoTable(doc, {
           startY: yPos,
-          head: [['Replace Date', 'Replace Cost', 'Calculated KM (Alternating Avg)']],
-          body: replaceKmRows,
+          head: [['Date', 'Location / Note', 'Type', 'Amount']],
+          body: tipTableBody,
           theme: 'grid',
           styles: { fontSize: 9, cellPadding: 2.5 },
-          headStyles: { fillColor: [220, 38, 38], textColor: 255, fontStyle: 'bold' },
-          bodyStyles: { fillColor: [254, 226, 226], textColor: [153, 27, 27], fontStyle: 'bold' },
+          headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: 'bold' },
+          columnStyles: {
+            0: { halign: 'left' },
+            1: { halign: 'left' },
+            2: { halign: 'center', fontStyle: 'bold' },
+            3: { halign: 'right', fontStyle: 'bold' },
+          },
+          didParseCell: (data) => {
+            if (data.section === 'body') {
+              if (data.row.index === tipsData.length) {
+                data.cell.styles.fillColor = [239, 246, 255];
+                data.cell.styles.fontStyle = 'bold';
+              } else if (data.column.index === 2) {
+                const parsed = parseUpayeNote(tipsData[data.row.index].extra_tip_note);
+                data.cell.styles.textColor = parsed.isUpaye ? [37, 99, 235] : [217, 119, 6];
+              }
+            }
+          },
         });
       }
       
@@ -1742,6 +1849,24 @@ export function MonthlyAttendanceClient() {
                   placeholder="e.g. 500"
                 />
               </div>
+              <label className="mb-4 flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 cursor-pointer">
+                <div>
+                  <div className="text-xs font-semibold text-gray-800">Upaye ho? / उपाय हो ?</div>
+                  <div className="text-[11px] text-gray-500">
+                    {tipModal.isUpaye ? "Included in Company / Upaye Total (before TDS)" : "Personal / Solo Tip (added after TDS)"}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={tipModal.isUpaye}
+                  onChange={(e) =>
+                    setTipModal((prev) =>
+                      prev ? { ...prev, isUpaye: e.target.checked } : prev
+                    )
+                  }
+                  className="h-4 w-4 accent-blue-600 rounded"
+                />
+              </label>
               <div className="flex justify-end gap-2 text-sm">
                 <button
                   type="button"
@@ -2230,6 +2355,86 @@ export function MonthlyAttendanceClient() {
           </div>
         )}
 
+        {/* Monthly Running Summary Table (matching Mobile App) */}
+        <section className="mt-4 bg-white rounded-xl border border-gray-200 shadow-md overflow-hidden">
+          <div className="px-4 py-3.5 sm:px-6 flex items-center justify-between border-b border-gray-200">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600 font-bold text-sm">
+                🛣️
+              </span>
+              <h3 className="text-base sm:text-lg font-bold text-gray-900 font-mukta">
+                Monthly Running Summary / मासिक गाडी चलेको विवरण
+              </h3>
+            </div>
+            {kmList.length > 0 && (
+              <span className="rounded-full bg-blue-50 px-3 py-1 text-xs sm:text-sm font-bold text-blue-600">
+                {kmList.reduce((acc, k) => acc + k.km_total, 0).toLocaleString()} km
+              </span>
+            )}
+          </div>
+
+          {kmList.length === 0 ? (
+            <div className="py-8 px-4 text-center text-sm text-gray-500 italic">
+              No odometer records for this month / यस महिना कुनै किलोमिटर रेकर्ड छैन
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-gray-200 text-xs font-bold text-gray-500">
+                    <th className="py-2.5 px-4 sm:px-6">Date / मिति</th>
+                    <th className="py-2.5 px-3 text-center">Start / सुरु</th>
+                    <th className="py-2.5 px-3 text-center">End / अन्तिम</th>
+                    <th className="py-2.5 px-4 sm:px-6 text-right">Total / जम्मा</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 text-sm">
+                  {kmList.map((km) => {
+                    const adDate = new Date(km.date);
+                    const nepaliDate = new NepaliDate(adDate);
+                    const nepaliDateStr = `${toNepaliNumber(nepaliDate.getYear())} ${NEPALI_MONTHS[nepaliDate.getMonth()]} ${toNepaliNumber(nepaliDate.getDate())}`;
+
+                    return (
+                      <tr
+                        key={km.date}
+                        className={km.isAutoReplaceAvg ? "bg-red-100/80" : "hover:bg-gray-50"}
+                      >
+                        <td className="py-2.5 px-4 sm:px-6">
+                          <div className={`font-bold font-mukta ${km.isAutoReplaceAvg ? "text-red-900" : "text-gray-900"}`}>
+                            {nepaliDateStr}
+                          </div>
+                          <div className={`text-xs ${km.isAutoReplaceAvg ? "text-red-700" : "text-gray-500"}`}>
+                            {km.date}
+                          </div>
+                        </td>
+                        <td className={`py-2.5 px-3 text-center ${km.isAutoReplaceAvg ? "font-bold text-red-900" : "text-gray-800"}`}>
+                          {km.isAutoReplaceAvg ? "Replace / सट्टा" : km.km_start.toLocaleString()}
+                        </td>
+                        <td className={`py-2.5 px-3 text-center ${km.isAutoReplaceAvg ? "font-bold text-red-900" : "text-gray-800"}`}>
+                          {km.isAutoReplaceAvg ? "Avg / औसत" : km.km_end.toLocaleString()}
+                        </td>
+                        <td className={`py-2.5 px-4 sm:px-6 text-right font-bold ${km.isAutoReplaceAvg ? "text-red-600" : "text-blue-600"}`}>
+                          {km.km_total.toLocaleString()} km
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-50 border-t border-gray-200 font-bold text-sm">
+                    <td colSpan={3} className="py-3 px-4 sm:px-6 text-gray-800 font-mukta">
+                      Month Total / महिनाको जम्मा
+                    </td>
+                    <td className="py-3 px-4 sm:px-6 text-right text-blue-700">
+                      {kmList.reduce((acc, k) => acc + k.km_total, 0).toLocaleString()} km
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </section>
+
         {/* Tips List */}
         {tipsList.length > 0 && (
           <section className="mt-4 bg-white rounded-lg p-4 sm:p-6 shadow-md">
@@ -2241,6 +2446,7 @@ export function MonthlyAttendanceClient() {
                 const adDate = new Date(tip.date);
                 const nepaliDate = new NepaliDate(adDate);
                 const nepaliDateStr = `${NEPALI_MONTHS[nepaliDate.getMonth()]} ${toNepaliNumber(nepaliDate.getDate())}, ${toNepaliNumber(nepaliDate.getYear())}`;
+                const parsed = parseUpayeNote(tip.note);
                 
                 return (
                   <div
@@ -2248,16 +2454,25 @@ export function MonthlyAttendanceClient() {
                     className="flex justify-between items-center p-3 bg-gray-50 rounded-lg border border-gray-200"
                   >
                     <div className="flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-semibold text-gray-700 font-mukta">
                           {nepaliDateStr}
                         </span>
                         <span className="text-xs text-gray-500">
                           ({tip.date})
                         </span>
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                            parsed.isUpaye
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-amber-100 text-amber-700"
+                          }`}
+                        >
+                          {parsed.isUpaye ? "Upaye" : "Solo"}
+                        </span>
                       </div>
                       <p className="text-sm text-gray-600 mt-1">
-                        {tip.note}
+                        {parsed.cleanNote || "-"}
                       </p>
                     </div>
                     <div className="text-right ml-4">
