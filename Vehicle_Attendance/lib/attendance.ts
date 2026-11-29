@@ -121,6 +121,33 @@ export function calculateAlternatingAvgKm(
 }
 
 /**
+ * Dynamically resolves missing KM on any Replace day using the alternating-day month average.
+ * Ensures existing Replace records in the database immediately display and sum their calculated KM.
+ */
+export function resolveReplaceAvgKmLogs<T extends AttendanceLog & { isUnselected?: boolean }>(
+  logs: T[]
+): T[] {
+  return logs.map((log) => {
+    if (
+      !log.isUnselected &&
+      log.status === 'absent_replacement' &&
+      (log.km_total == null || log.km_total <= 0)
+    ) {
+      const avgKm = calculateAlternatingAvgKm(logs, log.log_date);
+      if (avgKm != null && avgKm > 0) {
+        return {
+          ...log,
+          km_start: null,
+          km_end: null,
+          km_total: avgKm,
+        };
+      }
+    }
+    return log;
+  });
+}
+
+/**
  * Decomposes an extra tip note into whether it came from Upaye and the clean location note.
  * Mirrors Flutter `ExtraTripDialog.parseUpayeNote`.
  */

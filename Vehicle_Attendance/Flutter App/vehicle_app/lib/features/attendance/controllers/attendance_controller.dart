@@ -90,7 +90,8 @@ class AttendanceController extends Notifier<AttendanceState> {
     );
 
     try {
-      final logs = await _repository.fetchMonthLogs(year, monthIndex);
+      final rawLogs = await _repository.fetchMonthLogs(year, monthIndex);
+      final logs = resolveReplaceAvgKmLogs(rawLogs);
       state = state.copyWith(
         logs: logs,
         isLoading: false,
@@ -234,6 +235,21 @@ class AttendanceController extends Notifier<AttendanceState> {
 
     if (count == 0) return null;
     return (sum / count).round();
+  }
+
+  /// Dynamically resolves missing KM on any Replace day using the alternating-day month average.
+  static List<AttendanceLog> resolveReplaceAvgKmLogs(List<AttendanceLog> logs) {
+    return logs.map((log) {
+      if (!log.isUnselected &&
+          log.status == AttendanceStatus.absentReplacement &&
+          (log.kmTotal == null || log.kmTotal! <= 0)) {
+        final avgKm = calculateAlternatingAvgKm(logs, log.logDate);
+        if (avgKm != null && avgKm > 0) {
+          return log.copyWith(clearKm: true).copyWith(kmTotal: avgKm);
+        }
+      }
+      return log;
+    }).toList();
   }
 
   /// Updates the per-date replacement vehicle cost (only affects [logDate]).
@@ -397,6 +413,7 @@ class AttendanceController extends Notifier<AttendanceState> {
   }) {
     final updatedLogs = List<AttendanceLog>.from(state.logs);
     updatedLogs[index] = newLog;
+    final resolvedLogs = resolveReplaceAvgKmLogs(updatedLogs);
 
     final updatedSavingDates = Set<String>.from(state.savingDates);
     if (isSaving) {
@@ -406,7 +423,7 @@ class AttendanceController extends Notifier<AttendanceState> {
     }
 
     state = state.copyWith(
-      logs: updatedLogs,
+      logs: resolvedLogs,
       savingDates: updatedSavingDates,
     );
   }

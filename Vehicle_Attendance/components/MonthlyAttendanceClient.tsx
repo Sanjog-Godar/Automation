@@ -6,6 +6,7 @@ import type { AttendanceLog, AttendanceStatus, FuelBill } from "@/lib/attendance
 import {
   calculateMonthlySummary,
   calculateAlternatingAvgKm,
+  resolveReplaceAvgKmLogs,
   getEffectiveReplacementCost,
   isAutoCalculatedReplaceKm,
   parseUpayeNote,
@@ -634,7 +635,7 @@ export function MonthlyAttendanceClient() {
       }
     }
 
-    return result;
+    return resolveReplaceAvgKmLogs(result);
   }, [serverLogs, daysInNepaliMonth, currentNepaliYear, currentNepaliMonth]);
 
   const summary = useMemo(
