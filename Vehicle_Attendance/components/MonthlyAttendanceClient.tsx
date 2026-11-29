@@ -3,7 +3,14 @@
 import { useMemo, useState, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AttendanceLog, AttendanceStatus, FuelBill } from "@/lib/attendance";
-import { calculateMonthlySummary, DAILY_WAGE, REPLACEMENT_DEDUCTION } from "@/lib/attendance";
+import {
+  calculateMonthlySummary,
+  calculateAlternatingAvgKm,
+  getEffectiveReplacementCost,
+  isAutoCalculatedReplaceKm,
+  DAILY_WAGE,
+  REPLACEMENT_DEDUCTION,
+} from "@/lib/attendance";
 import NepaliDate from "nepali-date-converter";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -210,8 +217,9 @@ interface DayCardProps {
   log: AttendanceLog & { isUnselected?: boolean };
   onChangeStatus: (status: AttendanceStatus) => void;
   onChangeExtra: (extra: number) => void;
-   onOpenTip: () => void;
-   onOpenKm: () => void;
+  onOpenTip: () => void;
+  onOpenKm: () => void;
+  onOpenReplaceCost: () => void;
   isSaving: boolean;
   isToday?: boolean;
   hasMissingData?: boolean;
@@ -225,6 +233,7 @@ function DayCard({
   onChangeExtra,
   onOpenTip,
   onOpenKm,
+  onOpenReplaceCost,
   isSaving,
   isToday = false,
   hasMissingData = false,
@@ -325,11 +334,20 @@ function DayCard({
           ✓ Marked present (Rs. 1,200)
         </p>
       ) : !isUnselected ? (
-        <p className="mt-1 text-[10px] text-gray-500 leading-snug">
-          {isAbsentHoliday
-            ? "Route holiday (no pay, no deduction)"
-            : "Replacement sent (- Rs. 3000)"}
-        </p>
+        isAbsentHoliday ? (
+          <p className="mt-1 text-[10px] text-gray-500 leading-snug">
+            Route holiday (no pay, no deduction)
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenReplaceCost}
+            title="Click to edit replacement price for this date"
+            className="mt-1 text-left text-[10px] font-medium text-orange-700 hover:text-orange-900 underline decoration-dotted leading-snug cursor-pointer"
+          >
+            Replacement sent (- Rs. {getEffectiveReplacementCost(log).toLocaleString()}) ✎
+          </button>
+        )
       ) : (
         <p className="mt-1 text-[10px] text-gray-400 leading-snug italic">
           No status selected
@@ -347,9 +365,17 @@ function DayCard({
         <button
           type="button"
           onClick={onOpenKm}
-          className="flex-1 min-w-[40px] rounded-full border border-purple-500 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-medium text-purple-600 hover:bg-purple-50 text-center"
+          className={`flex-1 min-w-[40px] rounded-full border px-1.5 py-0.5 text-[9px] sm:text-[10px] font-medium text-center ${
+            isAutoCalculatedReplaceKm(log)
+              ? "border-red-400 bg-red-100 text-red-700 hover:bg-red-200 font-semibold"
+              : "border-purple-500 text-purple-600 hover:bg-purple-50"
+          }`}
         >
-          {log.km_total && log.km_total > 0 ? `${log.km_total} Km` : 'KM'}
+          {log.km_total && log.km_total > 0
+            ? isAutoCalculatedReplaceKm(log)
+              ? `${log.km_total} Km (Avg)`
+              : `${log.km_total} Km`
+            : 'KM'}
         </button>
       </div>
 
@@ -383,6 +409,11 @@ export function MonthlyAttendanceClient() {
     log_date: string;
     km_start: string;
     km_end: string;
+  } | null>(null);
+
+  const [replaceCostModal, setReplaceCostModal] = useState<{
+    log_date: string;
+    cost: string;
   } | null>(null);
 
   const [fuelBillModal, setFuelBillModal] = useState<{
@@ -626,6 +657,7 @@ export function MonthlyAttendanceClient() {
         km_start: log.km_start || 0,
         km_end: log.km_end || 0,
         km_total: log.km_total || 0,
+        isAutoReplaceAvg: isAutoCalculatedReplaceKm(log),
       }));
   }, [fullMonthLogs]);
 
@@ -684,11 +716,71 @@ export function MonthlyAttendanceClient() {
     
     // Create clean log entry without isUnselected flag
     const { isUnselected, ...cleanLog } = current;
+    let nextKmStart = cleanLog.km_start ?? null;
+    let nextKmEnd = cleanLog.km_end ?? null;
+    let nextKmTotal = cleanLog.km_total ?? null;
+    let nextReplacementCost = cleanLog.replacement_cost ?? null;
+
+    if (status === 'absent_replacement') {
+      if (nextReplacementCost == null) {
+        nextReplacementCost = REPLACEMENT_DEDUCTION;
+      }
+      if (!nextKmTotal || nextKmTotal <= 0) {
+        const avgKm = calculateAlternatingAvgKm(fullMonthLogs, log_date);
+        if (avgKm != null && avgKm > 0) {
+          nextKmStart = null;
+          nextKmEnd = null;
+          nextKmTotal = avgKm;
+          showToast(
+            `Auto-calculated Replace KM: ${avgKm} km (alternating-day average)`,
+            `सट्टा दिनको औसत कि.मि.: ${avgKm} km थपियो`
+          );
+        }
+      }
+    } else {
+      nextReplacementCost = null;
+      if (isAutoCalculatedReplaceKm(current)) {
+        nextKmTotal = null;
+      }
+    }
+
     mutation.mutate({
       ...cleanLog,
       status,
       extra_trip_income: current.extra_trip_income ?? 0,
+      km_start: nextKmStart,
+      km_end: nextKmEnd,
+      km_total: nextKmTotal,
+      replacement_cost: nextReplacementCost,
     });
+  };
+
+  const handleOpenReplaceCost = (log: AttendanceLog) => {
+    setReplaceCostModal({
+      log_date: log.log_date,
+      cost: String(getEffectiveReplacementCost(log)),
+    });
+  };
+
+  const handleSaveReplaceCost = () => {
+    if (!replaceCostModal) return;
+    const parsed = Number(replaceCostModal.cost);
+    if (Number.isNaN(parsed) || parsed < 0) {
+      showToast(
+        'Please enter a valid replacement price',
+        'कृपया सही रकम राख्नुहोस्'
+      );
+      return;
+    }
+    const current = fullMonthLogs.find((l) => l.log_date === replaceCostModal.log_date);
+    if (!current) return;
+    const { isUnselected, ...cleanLog } = current;
+    mutation.mutate({
+      ...cleanLog,
+      status: 'absent_replacement',
+      replacement_cost: Math.round(parsed),
+    });
+    setReplaceCostModal(null);
   };
 
   const handleExtraChange = (log_date: string, extra: number) => {
@@ -1106,7 +1198,15 @@ export function MonthlyAttendanceClient() {
       // Create Earning Table with formulas
       const presentIncome = summaryUpToToday.totalPresentDays * DAILY_WAGE;
       const presentFormula = String(summaryUpToToday.totalPresentDays) + " × " + String(DAILY_WAGE);
-      const replaceFormula = String(summaryUpToToday.totalReplacementDays) + " × " + String(REPLACEMENT_DEDUCTION);
+      const replaceLogsUpToToday = logsUpToToday.filter(log => log.status === 'absent_replacement');
+      const hasCustomReplaceCost = replaceLogsUpToToday.some(
+        log => getEffectiveReplacementCost(log) !== REPLACEMENT_DEDUCTION
+      );
+      const replaceFormula = replaceLogsUpToToday.length === 0
+        ? "0 × " + String(REPLACEMENT_DEDUCTION)
+        : hasCustomReplaceCost
+        ? replaceLogsUpToToday.map(l => String(getEffectiveReplacementCost(l))).join(" + ")
+        : String(summaryUpToToday.totalReplacementDays) + " × " + String(REPLACEMENT_DEDUCTION);
       const totalEarning = presentIncome - summaryUpToToday.totalDeductions;
       
       // Count total holiday days from logs
@@ -1268,6 +1368,38 @@ export function MonthlyAttendanceClient() {
       doc.setTextColor(22, 163, 74); // Green color for net income
       doc.text("Net Income (After TDS): Rs " + String(finalTotal), 14, yPos);
       doc.setTextColor(0, 0, 0); // Reset to black
+
+      // Replace Day Auto-Calculated KM Notification (Highlighted in Red)
+      const autoReplaceKmLogs = logsUpToToday.filter(isAutoCalculatedReplaceKm);
+      if (autoReplaceKmLogs.length > 0) {
+        yPos += 12;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(11);
+        doc.setTextColor(220, 38, 38);
+        doc.text("Replace Day Auto-Calculated KM Notice (Alternating-Day Avg):", 14, yPos);
+        yPos += 5;
+
+        const replaceKmRows = autoReplaceKmLogs.map((log) => {
+          const d = new Date(log.log_date);
+          const nd = new NepaliDate(d);
+          const bsStr = `${nd.getDate()} ${NEPALI_MONTHS_ENGLISH[nd.getMonth()]} ${nd.getYear()}`;
+          return [
+            `${bsStr} (${log.log_date})`,
+            `Rs ${getEffectiveReplacementCost(log)}`,
+            `${log.km_total} km (Auto Avg)`,
+          ];
+        });
+
+        autoTable(doc, {
+          startY: yPos,
+          head: [['Replace Date', 'Replace Cost', 'Calculated KM (Alternating Avg)']],
+          body: replaceKmRows,
+          theme: 'grid',
+          styles: { fontSize: 9, cellPadding: 2.5 },
+          headStyles: { fillColor: [220, 38, 38], textColor: 255, fontStyle: 'bold' },
+          bodyStyles: { fillColor: [254, 226, 226], textColor: [153, 27, 27], fontStyle: 'bold' },
+        });
+      }
       
       // Footer
       doc.setFontSize(8);
@@ -1558,6 +1690,7 @@ export function MonthlyAttendanceClient() {
                   }
                   onOpenTip={() => handleOpenTip(cell)}
                   onOpenKm={() => handleOpenKm(cell)}
+                  onOpenReplaceCost={() => handleOpenReplaceCost(cell)}
                 />
               );
             })}
@@ -1813,6 +1946,50 @@ export function MonthlyAttendanceClient() {
           );
         })()}
 
+        {replaceCostModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+            <div className="w-full max-w-sm rounded-lg bg-white p-4 shadow-lg">
+              <h3 className="mb-1 text-base font-semibold text-gray-900">
+                Edit Replacement Price
+              </h3>
+              <p className="mb-3 text-xs text-gray-600">
+                Update the replacement vehicle charge for <span className="font-semibold">{replaceCostModal.log_date}</span> only. Other dates remain unaffected.
+              </p>
+              <div className="mb-4 flex flex-col gap-1">
+                <label className="text-xs text-gray-700">Replacement Price (Rs.)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={replaceCostModal.cost}
+                  onChange={(e) =>
+                    setReplaceCostModal((prev) =>
+                      prev ? { ...prev, cost: e.target.value } : prev
+                    )
+                  }
+                  className="w-full rounded border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-orange-500"
+                  placeholder="e.g. 3000"
+                />
+              </div>
+              <div className="flex justify-end gap-2 text-sm">
+                <button
+                  type="button"
+                  onClick={() => setReplaceCostModal(null)}
+                  className="rounded border border-gray-300 px-3 py-1 text-gray-700 hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveReplaceCost}
+                  className="rounded bg-orange-600 px-3 py-1 font-semibold text-white hover:bg-orange-700"
+                >
+                  Save Price
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {fuelBillModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
             <div className="w-full max-w-md mx-4 rounded-lg bg-white p-4 sm:p-6 shadow-lg">
@@ -1987,32 +2164,51 @@ export function MonthlyAttendanceClient() {
                     return (
                       <div
                         key={km.date}
-                        className="flex justify-between items-center p-4 bg-gradient-to-r from-purple-50 to-white rounded-lg border border-purple-200 hover:shadow-md transition-shadow"
+                        className={`flex justify-between items-center p-4 rounded-lg border hover:shadow-md transition-shadow ${
+                          km.isAutoReplaceAvg
+                            ? "bg-red-50 border-red-300"
+                            : "bg-gradient-to-r from-purple-50 to-white border-purple-200"
+                        }`}
                       >
                         <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-2">
+                          <div className="flex items-center gap-2 mb-2 flex-wrap">
                             <span className="text-base font-bold text-gray-800 font-mukta">
                               {nepaliDateStr}
                             </span>
                             <span className="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">
                               {km.date}
                             </span>
+                            {km.isAutoReplaceAvg && (
+                              <span className="text-xs font-bold text-red-700 bg-red-100 border border-red-300 px-2 py-0.5 rounded-full">
+                                Replace (Avg)
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-3 text-sm text-gray-600">
-                            <span className="flex items-center gap-1">
-                              <span className="font-medium">Start:</span>
-                              <span className="font-semibold text-purple-600">{km.km_start.toLocaleString()} km</span>
-                            </span>
-                            <span className="text-gray-400">→</span>
-                            <span className="flex items-center gap-1">
-                              <span className="font-medium">End:</span>
-                              <span className="font-semibold text-purple-600">{km.km_end.toLocaleString()} km</span>
-                            </span>
+                            {km.isAutoReplaceAvg ? (
+                              <span className="text-xs font-medium text-red-700">
+                                Auto-calculated from alternating days in this month
+                              </span>
+                            ) : (
+                              <>
+                                <span className="flex items-center gap-1">
+                                  <span className="font-medium">Start:</span>
+                                  <span className="font-semibold text-purple-600">{km.km_start.toLocaleString()} km</span>
+                                </span>
+                                <span className="text-gray-400">→</span>
+                                <span className="flex items-center gap-1">
+                                  <span className="font-medium">End:</span>
+                                  <span className="font-semibold text-purple-600">{km.km_end.toLocaleString()} km</span>
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
-                        <div className="text-right ml-4 bg-purple-100 px-4 py-2 rounded-lg">
-                          <div className="text-xs text-purple-600 font-medium">Total</div>
-                          <div className="text-lg font-bold text-purple-700">
+                        <div className={`text-right ml-4 px-4 py-2 rounded-lg ${
+                          km.isAutoReplaceAvg ? "bg-red-100" : "bg-purple-100"
+                        }`}>
+                          <div className={`text-xs font-medium ${km.isAutoReplaceAvg ? "text-red-700" : "text-purple-600"}`}>Total</div>
+                          <div className={`text-lg font-bold ${km.isAutoReplaceAvg ? "text-red-800" : "text-purple-700"}`}>
                             {km.km_total.toLocaleString()} km
                           </div>
                         </div>

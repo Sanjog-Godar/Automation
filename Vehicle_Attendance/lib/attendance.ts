@@ -38,6 +38,10 @@ export interface AttendanceLog {
    * Note about the advance payment received.
    */
   advance_note?: string | null;
+  /**
+   * Per-date replacement deduction price (defaults to REPLACEMENT_DEDUCTION = 3000 when null).
+   */
+  replacement_cost?: number | null;
 }
 
 export interface MonthlySummary {
@@ -65,6 +69,57 @@ export interface FuelBill {
 export const DAILY_WAGE = 1200;
 export const REPLACEMENT_DEDUCTION = 3000;
 
+/**
+ * Returns the effective replacement deduction for a log entry.
+ * Uses per-date `replacement_cost` when set, defaulting to `REPLACEMENT_DEDUCTION` (3000).
+ */
+export function getEffectiveReplacementCost(log: AttendanceLog): number {
+  if (log.status !== 'absent_replacement') return 0;
+  return log.replacement_cost != null && log.replacement_cost >= 0
+    ? Number(log.replacement_cost)
+    : REPLACEMENT_DEDUCTION;
+}
+
+/**
+ * Returns true if the log's KM was auto-calculated for a Replace day
+ * (status is absent_replacement, km_total > 0, and no manual km_start / km_end).
+ */
+export function isAutoCalculatedReplaceKm(log: AttendanceLog): boolean {
+  return (
+    log.status === 'absent_replacement' &&
+    log.km_total != null &&
+    log.km_total > 0 &&
+    (log.km_start == null || log.km_start === 0) &&
+    (log.km_end == null || log.km_end === 0)
+  );
+}
+
+/**
+ * Calculates the alternating-day average KM within the same BS month for a Replace date.
+ * Example: for BS day 15 (index 14), checks days 13, 11, 9, 7, 5, 3, 1 in the same month
+ * that have a recorded km_total > 0, and returns the rounded average.
+ */
+export function calculateAlternatingAvgKm(
+  fullMonthLogs: AttendanceLog[],
+  targetLogDate: string
+): number | null {
+  const targetIndex = fullMonthLogs.findIndex((l) => l.log_date === targetLogDate);
+  if (targetIndex < 0) return null;
+
+  let sum = 0;
+  let count = 0;
+  for (let i = targetIndex - 2; i >= 0; i -= 2) {
+    const km = fullMonthLogs[i].km_total;
+    if (km != null && km > 0) {
+      sum += Number(km);
+      count += 1;
+    }
+  }
+
+  if (count === 0) return null;
+  return Math.round(sum / count);
+}
+
 export function calculateMonthlySummary(logs: AttendanceLog[]): MonthlySummary {
   let totalPresentDays = 0;
   let totalReplacementDays = 0;
@@ -72,12 +127,14 @@ export function calculateMonthlySummary(logs: AttendanceLog[]): MonthlySummary {
   let totalExtraTips = 0;
   let totalAdvanceReceived = 0;
   let totalKm = 0;
+  let totalDeductions = 0;
 
   for (const log of logs) {
     if (log.status === 'present') {
       totalPresentDays += 1;
     } else if (log.status === 'absent_replacement') {
       totalReplacementDays += 1;
+      totalDeductions += getEffectiveReplacementCost(log);
     }
 
     totalExtraIncome += Number(log.extra_trip_income || 0);
@@ -88,7 +145,6 @@ export function calculateMonthlySummary(logs: AttendanceLog[]): MonthlySummary {
   }
 
   const grossIncome = totalPresentDays * DAILY_WAGE + totalExtraIncome;
-  const totalDeductions = totalReplacementDays * REPLACEMENT_DEDUCTION;
   const netIncome = grossIncome - totalDeductions;
 
   return {

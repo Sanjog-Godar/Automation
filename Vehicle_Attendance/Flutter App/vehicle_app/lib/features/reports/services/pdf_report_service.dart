@@ -238,9 +238,26 @@ class PdfReportService {
     final presentFormula = isNepali
         ? '${AppFormatters.toDevanagariDigits("${summaryUpToToday.totalPresentDays}")} × ${AppFormatters.toDevanagariDigits("${AppConstants.dailyWage}")}'
         : '${summaryUpToToday.totalPresentDays} × ${AppConstants.dailyWage}';
-    final replaceFormula = isNepali
-        ? '${AppFormatters.toDevanagariDigits("${summaryUpToToday.totalReplacementDays}")} × ${AppFormatters.toDevanagariDigits("${AppConstants.replacementDeduction}")}'
-        : '${summaryUpToToday.totalReplacementDays} × ${AppConstants.replacementDeduction}';
+    final replaceLogsUpToToday = logsUpToToday.where((l) => l.status == AttendanceStatus.absentReplacement).toList();
+    final hasCustomReplaceCost = replaceLogsUpToToday.any(
+      (l) => l.effectiveReplacementCost != AppConstants.replacementDeduction,
+    );
+    final String replaceFormula;
+    if (replaceLogsUpToToday.isEmpty) {
+      replaceFormula = isNepali
+          ? '${AppFormatters.toDevanagariDigits("0")} × ${AppFormatters.toDevanagariDigits("${AppConstants.replacementDeduction}")}'
+          : '0 × ${AppConstants.replacementDeduction}';
+    } else if (hasCustomReplaceCost) {
+      replaceFormula = replaceLogsUpToToday
+          .map((l) => isNepali
+              ? AppFormatters.toDevanagariDigits('${l.effectiveReplacementCost}')
+              : '${l.effectiveReplacementCost}')
+          .join(' + ');
+    } else {
+      replaceFormula = isNepali
+          ? '${AppFormatters.toDevanagariDigits("${summaryUpToToday.totalReplacementDays}")} × ${AppFormatters.toDevanagariDigits("${AppConstants.replacementDeduction}")}'
+          : '${summaryUpToToday.totalReplacementDays} × ${AppConstants.replacementDeduction}';
+    }
     final totalEarning = presentIncome - summaryUpToToday.totalDeductions;
     final totalHolidayDays = logsUpToToday.where((l) => l.status == AttendanceStatus.absentHoliday).length;
 
@@ -390,14 +407,17 @@ class PdfReportService {
         final bsDay = AppFormatters.toDevanagariDigits('${nepaliDate.day}');
         final bsYearNum = AppFormatters.toDevanagariDigits('${nepaliDate.year}');
         final nepaliDateFormatted = '$bsYearNum $bsMonth $bsDay';
-        final startKmStr = AppFormatters.formatNumber(item.kmStart ?? 0, locale);
-        final endKmStr = AppFormatters.formatNumber(item.kmEnd ?? 0, locale);
+        final isAutoReplace = item.isAutoCalculatedReplaceKm;
+        final startKmStr = isAutoReplace ? 'सट्टा' : AppFormatters.formatNumber(item.kmStart ?? 0, locale);
+        final endKmStr = isAutoReplace ? 'औसत' : AppFormatters.formatNumber(item.kmEnd ?? 0, locale);
         final totalKmStr = AppFormatters.formatUnit(item.kmTotal ?? 0, 'km', locale);
+        final rowTextColor = isAutoReplace ? const PdfColor.fromInt(0xFF991B1B) : PdfColors.black;
+        final rowTotalColor = isAutoReplace ? const PdfColor.fromInt(0xFFDC2626) : PdfColors.black;
 
-        preWarmList.add((text: nepaliDateFormatted, fontSize: 9.5, isBold: true, color: PdfColors.black));
-        preWarmList.add((text: startKmStr, fontSize: 9.0, isBold: false, color: PdfColors.black));
-        preWarmList.add((text: endKmStr, fontSize: 9.0, isBold: false, color: PdfColors.black));
-        preWarmList.add((text: totalKmStr, fontSize: 9.0, isBold: true, color: PdfColors.black));
+        preWarmList.add((text: nepaliDateFormatted, fontSize: 9.5, isBold: true, color: rowTextColor));
+        preWarmList.add((text: startKmStr, fontSize: 9.0, isBold: isAutoReplace, color: rowTextColor));
+        preWarmList.add((text: endKmStr, fontSize: 9.0, isBold: isAutoReplace, color: rowTextColor));
+        preWarmList.add((text: totalKmStr, fontSize: 9.0, isBold: true, color: rowTotalColor));
       }
 
       for (final item in tipLogs) {
@@ -838,11 +858,23 @@ class PdfReportService {
                   final adMonth = adMonthNamesShort[adDate.month - 1];
                   final englishDateFormatted = '${adDate.year} $adMonth ${adDate.day}';
 
-                  final startKmStr = AppFormatters.formatNumber(item.kmStart ?? 0, locale);
-                  final endKmStr = AppFormatters.formatNumber(item.kmEnd ?? 0, locale);
+                  final isAutoReplace = item.isAutoCalculatedReplaceKm;
+                  final startKmStr = isAutoReplace
+                      ? (isNepali ? 'सट्टा' : 'Replace')
+                      : AppFormatters.formatNumber(item.kmStart ?? 0, locale);
+                  final endKmStr = isAutoReplace
+                      ? (isNepali ? 'औसत' : 'Avg')
+                      : AppFormatters.formatNumber(item.kmEnd ?? 0, locale);
                   final totalKmStr = AppFormatters.formatUnit(item.kmTotal ?? 0, 'km', locale);
 
+                  final rowTextColor = isAutoReplace ? const PdfColor.fromInt(0xFF991B1B) : PdfColors.black;
+                  final rowSubColor = isAutoReplace ? const PdfColor.fromInt(0xFFB91C1C) : PdfColors.grey700;
+                  final rowTotalColor = isAutoReplace ? const PdfColor.fromInt(0xFFDC2626) : PdfColors.black;
+
                   return pw.TableRow(
+                    decoration: isAutoReplace
+                        ? const pw.BoxDecoration(color: PdfColor.fromInt(0xFFFEE2E2))
+                        : null,
                     children: [
                       // Dual date: Nepali Bikram Sambat date on top (bold), English Gregorian below
                       pw.Padding(
@@ -854,22 +886,22 @@ class PdfReportService {
                               nepaliDateFormatted,
                               fontSize: 9.5,
                               isBold: true,
-                              textColor: PdfColors.black,
+                              textColor: rowTextColor,
                             ),
                             pw.SizedBox(height: 1.5),
                             pw.Text(
                               englishDateFormatted,
-                              style: const pw.TextStyle(
+                              style: pw.TextStyle(
                                 fontSize: 7.5,
-                                color: PdfColors.grey700,
+                                color: rowSubColor,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      _tableCell(startKmStr, center: true),
-                      _tableCell(endKmStr, center: true),
-                      _tableCell(totalKmStr, isBold: true, alignRight: true),
+                      _tableCell(startKmStr, center: true, isBold: isAutoReplace, textColor: rowTextColor),
+                      _tableCell(endKmStr, center: true, isBold: isAutoReplace, textColor: rowTextColor),
+                      _tableCell(totalKmStr, isBold: true, alignRight: true, textColor: rowTotalColor),
                     ],
                   );
                 }),

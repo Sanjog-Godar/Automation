@@ -18,6 +18,7 @@ class DayDetailsBottomSheet extends StatefulWidget {
   final void Function(String logDate, AttendanceStatus newStatus) onStatusChange;
   final void Function(AttendanceLog log) onOpenKm;
   final void Function(AttendanceLog log)? onOpenExtraTrip;
+  final void Function(AttendanceLog log)? onOpenReplaceCost;
 
   const DayDetailsBottomSheet({
     super.key,
@@ -29,6 +30,7 @@ class DayDetailsBottomSheet extends StatefulWidget {
     required this.onStatusChange,
     required this.onOpenKm,
     this.onOpenExtraTrip,
+    this.onOpenReplaceCost,
   });
 
   static Future<void> show({
@@ -41,6 +43,7 @@ class DayDetailsBottomSheet extends StatefulWidget {
     required void Function(String logDate, AttendanceStatus newStatus) onStatusChange,
     required void Function(AttendanceLog log) onOpenKm,
     void Function(AttendanceLog log)? onOpenExtraTrip,
+    void Function(AttendanceLog log)? onOpenReplaceCost,
   }) {
     return showModalBottomSheet(
       context: context,
@@ -55,6 +58,7 @@ class DayDetailsBottomSheet extends StatefulWidget {
         onStatusChange: onStatusChange,
         onOpenKm: onOpenKm,
         onOpenExtraTrip: onOpenExtraTrip,
+        onOpenReplaceCost: onOpenReplaceCost,
       ),
     );
   }
@@ -350,7 +354,7 @@ class _DayDetailsBottomSheetState extends State<DayDetailsBottomSheet> {
                     key: const Key('sheet_status_btn_replace'),
                     icon: Icons.swap_horiz_rounded,
                     label: l10n.status_replace,
-                    subtext: '-${AppFormatters.formatCurrency(AppConstants.replacementDeduction, locale)}',
+                    subtext: '-${AppFormatters.formatCurrency(isReplace ? _currentLog.effectiveReplacementCost : AppConstants.replacementDeduction, locale)}',
                     isActive: isReplace,
                     activeColor: AppColors.replacement,
                     activeBg: AppColors.replacementBg,
@@ -375,15 +379,17 @@ class _DayDetailsBottomSheetState extends State<DayDetailsBottomSheet> {
               _buildActionRow(
                 context: context,
                 icon: Icons.speed_rounded,
-                iconColor: AppColors.primary,
+                iconColor: _currentLog.isAutoCalculatedReplaceKm ? AppColors.error : AppColors.primary,
                 title: _currentLog.kmTotal != null && _currentLog.kmTotal! > 0
-                    ? '${AppFormatters.formatUnit(_currentLog.kmTotal!, 'km', locale)} (${AppFormatters.formatNumber(_currentLog.kmStart ?? 0, locale)} - ${AppFormatters.formatNumber(_currentLog.kmEnd ?? 0, locale)})'
+                    ? _currentLog.isAutoCalculatedReplaceKm
+                        ? '${AppFormatters.formatUnit(_currentLog.kmTotal!, 'km', locale)} (${isNepali ? "सट्टा औसत" : "Replace Avg"})'
+                        : '${AppFormatters.formatUnit(_currentLog.kmTotal!, 'km', locale)} (${AppFormatters.formatNumber(_currentLog.kmStart ?? 0, locale)} - ${AppFormatters.formatNumber(_currentLog.kmEnd ?? 0, locale)})'
                     : l10n.day_sheet_enterKmTitle,
                 subtitle: null,
                 buttonText: _currentLog.kmTotal != null && _currentLog.kmTotal! > 0 ? l10n.common_edit : l10n.common_add,
-                buttonColor: AppColors.primary,
-                isEnabled: isPresent,
-                onTap: isPresent
+                buttonColor: _currentLog.isAutoCalculatedReplaceKm ? AppColors.error : AppColors.primary,
+                isEnabled: isPresent || isReplace,
+                onTap: (isPresent || isReplace)
                     ? () {
                         Navigator.pop(context);
                         widget.onOpenKm(_currentLog);
@@ -391,6 +397,27 @@ class _DayDetailsBottomSheetState extends State<DayDetailsBottomSheet> {
                     : null,
               ),
               const SizedBox(height: 8),
+
+              // Replacement Price Row (Only when Replace is active)
+              if (isReplace && widget.onOpenReplaceCost != null) ...[
+                _buildActionRow(
+                  context: context,
+                  icon: Icons.currency_rupee_rounded,
+                  iconColor: AppColors.replacement,
+                  title: isNepali
+                      ? 'सट्टा भाडा: ${AppFormatters.formatCurrency(_currentLog.effectiveReplacementCost, locale)}'
+                      : 'Replace Price: ${AppFormatters.formatCurrency(_currentLog.effectiveReplacementCost, locale)}',
+                  subtitle: null,
+                  buttonText: l10n.common_edit,
+                  buttonColor: AppColors.replacement,
+                  isEnabled: true,
+                  onTap: () {
+                    Navigator.pop(context);
+                    widget.onOpenReplaceCost!(_currentLog);
+                  },
+                ),
+                const SizedBox(height: 8),
+              ],
 
               // Extra Tip (Available regardless of status)
               if (widget.onOpenExtraTrip != null) ...[

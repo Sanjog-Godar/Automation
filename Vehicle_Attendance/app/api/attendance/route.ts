@@ -13,6 +13,7 @@ interface UpsertBody {
   km_total?: number | null;
   advance_amount?: number | null;
   advance_note?: string | null;
+  replacement_cost?: number | null;
 }
 
 export async function POST(req: NextRequest) {
@@ -31,6 +32,7 @@ export async function POST(req: NextRequest) {
       km_total,
       advance_amount,
       advance_note,
+      replacement_cost,
     } = body;
 
     if (!log_date || !status) {
@@ -51,6 +53,7 @@ export async function POST(req: NextRequest) {
           km_total: km_total ?? null,
           advance_amount: advance_amount ?? 0,
           advance_note: advance_note ?? null,
+          replacement_cost: replacement_cost ?? null,
         },
         { onConflict: 'log_date' }
       )

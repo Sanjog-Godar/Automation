@@ -1,3 +1,5 @@
+import '../../../core/config/app_constants.dart';
+
 /// Represents the attendance status of a vehicle for a given day.
 enum AttendanceStatus {
   present,
@@ -62,6 +64,7 @@ class AttendanceLog {
   final int? kmStart;
   final int? kmEnd;
   final int? kmTotal;
+  final int? replacementCost;
   final bool isUnselected;
 
   const AttendanceLog({
@@ -75,11 +78,29 @@ class AttendanceLog {
     this.kmStart,
     this.kmEnd,
     this.kmTotal,
+    this.replacementCost,
     this.isUnselected = false,
   });
 
   /// Effective tip amount, prioritizing extraTipAmount and falling back to extraTripIncome.
   int get effectiveTipAmount => extraTipAmount ?? extraTripIncome;
+
+  /// Effective replacement deduction for this date (defaults to AppConstants.replacementDeduction = 3000).
+  int get effectiveReplacementCost {
+    if (status != AttendanceStatus.absentReplacement) return 0;
+    return (replacementCost != null && replacementCost! >= 0)
+        ? replacementCost!
+        : AppConstants.replacementDeduction;
+  }
+
+  /// True when KM was auto-calculated for a Replace day from alternating-day average.
+  bool get isAutoCalculatedReplaceKm =>
+      !isUnselected &&
+      status == AttendanceStatus.absentReplacement &&
+      kmTotal != null &&
+      kmTotal! > 0 &&
+      (kmStart == null || kmStart == 0) &&
+      (kmEnd == null || kmEnd == 0);
 
   /// Factory creating an unselected placeholder entry for a date
   /// matching Next.js `fullMonthLogs` initialization.
@@ -95,6 +116,7 @@ class AttendanceLog {
       kmStart: null,
       kmEnd: null,
       kmTotal: null,
+      replacementCost: null,
       isUnselected: true,
     );
   }
@@ -114,6 +136,7 @@ class AttendanceLog {
       kmStart: (json['km_start'] as num?)?.toInt(),
       kmEnd: (json['km_end'] as num?)?.toInt(),
       kmTotal: (json['km_total'] as num?)?.toInt(),
+      replacementCost: (json['replacement_cost'] as num?)?.toInt(),
       isUnselected: false,
     );
   }
@@ -131,6 +154,7 @@ class AttendanceLog {
       'km_start': kmStart,
       'km_end': kmEnd,
       'km_total': kmTotal,
+      'replacement_cost': replacementCost,
     };
   }
 
@@ -145,6 +169,9 @@ class AttendanceLog {
     int? kmStart,
     int? kmEnd,
     int? kmTotal,
+    int? replacementCost,
+    bool clearKm = false,
+    bool clearReplacementCost = false,
     bool? isUnselected,
   }) {
     return AttendanceLog(
@@ -155,9 +182,10 @@ class AttendanceLog {
       extraTipNote: extraTipNote ?? this.extraTipNote,
       advanceAmount: advanceAmount ?? this.advanceAmount,
       advanceNote: advanceNote ?? this.advanceNote,
-      kmStart: kmStart ?? this.kmStart,
-      kmEnd: kmEnd ?? this.kmEnd,
-      kmTotal: kmTotal ?? this.kmTotal,
+      kmStart: clearKm ? null : (kmStart ?? this.kmStart),
+      kmEnd: clearKm ? null : (kmEnd ?? this.kmEnd),
+      kmTotal: clearKm ? null : (kmTotal ?? this.kmTotal),
+      replacementCost: clearReplacementCost ? null : (replacementCost ?? this.replacementCost),
       isUnselected: isUnselected ?? this.isUnselected,
     );
   }

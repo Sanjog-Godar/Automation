@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/config/app_constants.dart';
 import '../../../core/l10n/locale_provider.dart';
 import '../../../core/services/toast_service.dart';
 import '../../../core/utils/nepal_clock.dart';
@@ -148,15 +149,48 @@ class AttendanceController extends Notifier<AttendanceState> {
       return;
     }
 
+    int? nextKmStart = oldLog.kmStart;
+    int? nextKmEnd = oldLog.kmEnd;
+    int? nextKmTotal = oldLog.kmTotal;
+    int? nextReplacementCost = oldLog.replacementCost;
+    bool clearKm = false;
+    bool clearReplacementCost = false;
+    int? autoFilledAvgKm;
+
+    if (newStatus == AttendanceStatus.absentReplacement) {
+      nextReplacementCost ??= AppConstants.replacementDeduction;
+      if (nextKmTotal == null || nextKmTotal <= 0) {
+        final avgKm = calculateAlternatingAvgKm(state.logs, logDate);
+        if (avgKm != null && avgKm > 0) {
+          nextKmStart = null;
+          nextKmEnd = null;
+          nextKmTotal = avgKm;
+          autoFilledAvgKm = avgKm;
+        }
+      }
+    } else {
+      clearReplacementCost = true;
+      nextReplacementCost = null;
+      if (oldLog.isAutoCalculatedReplaceKm) {
+        clearKm = true;
+        nextKmStart = null;
+        nextKmEnd = null;
+        nextKmTotal = null;
+      }
+    }
+
     // Upsert status while strictly preserving entered KM, advance, and tips
     final updatedLog = oldLog.copyWith(
       status: newStatus,
       extraTripIncome: oldLog.extraTripIncome,
       extraTipAmount: oldLog.extraTipAmount,
       extraTipNote: oldLog.extraTipNote,
-      kmStart: oldLog.kmStart,
-      kmEnd: oldLog.kmEnd,
-      kmTotal: oldLog.kmTotal,
+      kmStart: nextKmStart,
+      kmEnd: nextKmEnd,
+      kmTotal: nextKmTotal,
+      replacementCost: nextReplacementCost,
+      clearKm: clearKm,
+      clearReplacementCost: clearReplacementCost,
       advanceAmount: oldLog.advanceAmount,
       advanceNote: oldLog.advanceNote,
       isUnselected: false,
@@ -167,12 +201,75 @@ class AttendanceController extends Notifier<AttendanceState> {
     try {
       final savedLog = await _repository.upsertAttendance(updatedLog);
       _replaceLogAtIndex(index, savedLog, logDate, isSaving: false);
+      if (autoFilledAvgKm != null) {
+        _toastService.showSuccess(
+          'Auto-calculated Replace KM: $autoFilledAvgKm km',
+          nepaliMessage: 'सट्टा दिनको औसत कि.मि.: $autoFilledAvgKm km थपियो',
+        );
+      }
     } catch (e) {
       // Rollback ONLY this date
       _replaceLogAtIndex(index, oldLog, logDate, isSaving: false);
       _toastService.showError(
         'Save failed: $e',
         nepaliMessage: 'सेभ गर्दा समस्या आयो',
+      );
+    }
+  }
+
+  /// Calculates alternating-day average KM within the same BS month for a Replace date.
+  static int? calculateAlternatingAvgKm(List<AttendanceLog> monthLogs, String targetLogDate) {
+    final targetIndex = monthLogs.indexWhere((l) => l.logDate == targetLogDate);
+    if (targetIndex < 0) return null;
+
+    int sum = 0;
+    int count = 0;
+    for (int i = targetIndex - 2; i >= 0; i -= 2) {
+      final km = monthLogs[i].kmTotal;
+      if (km != null && km > 0) {
+        sum += km;
+        count += 1;
+      }
+    }
+
+    if (count == 0) return null;
+    return (sum / count).round();
+  }
+
+  /// Updates the per-date replacement vehicle cost (only affects [logDate]).
+  Future<void> updateReplacementCost(String logDate, int cost) async {
+    if (cost < 0) {
+      _toastService.showError(
+        'Replacement price cannot be negative',
+        nepaliMessage: 'रकम ऋणात्मक हुन सक्दैन',
+      );
+      return;
+    }
+
+    final index = state.logs.indexWhere((l) => l.logDate == logDate);
+    if (index == -1) return;
+
+    final oldLog = state.logs[index];
+    final updatedLog = oldLog.copyWith(
+      status: AttendanceStatus.absentReplacement,
+      replacementCost: cost,
+      isUnselected: false,
+    );
+
+    _replaceLogAtIndex(index, updatedLog, logDate, isSaving: true);
+
+    try {
+      final savedLog = await _repository.upsertAttendance(updatedLog);
+      _replaceLogAtIndex(index, savedLog, logDate, isSaving: false);
+      _toastService.showSuccess(
+        'Replacement price updated (Rs. $cost)',
+        nepaliMessage: 'सट्टा गाडीको भाडा सुरक्षित गरियो',
+      );
+    } catch (e) {
+      _replaceLogAtIndex(index, oldLog, logDate, isSaving: false);
+      _toastService.showError(
+        'Failed to save replacement price: $e',
+        nepaliMessage: 'सट्टा भाडा सेभ गर्न समस्या आयो',
       );
     }
   }

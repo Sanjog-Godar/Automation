@@ -14,6 +14,7 @@ import '../../fuel_bills/widgets/fuel_bill_records_tile.dart';
 import '../../reports/widgets/quick_actions_card.dart';
 import '../controllers/attendance_controller.dart';
 import '../controllers/settlements_controller.dart';
+import '../models/attendance_log.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/arrears_alert_banner.dart';
 import '../widgets/calendar_grid.dart';
@@ -101,6 +102,62 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
     ]);
   }
 
+  Future<void> _showReplaceCostDialog(
+    BuildContext context,
+    AttendanceLog log,
+    AttendanceController controller,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final isNepali = Localizations.localeOf(context).languageCode == 'ne';
+    final textController = TextEditingController(
+      text: log.effectiveReplacementCost.toString(),
+    );
+
+    final result = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(
+          isNepali ? 'सट्टा गाडीको भाडा (${log.logDate})' : 'Replace Price (${log.logDate})',
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+        ),
+        content: TextField(
+          controller: textController,
+          keyboardType: TextInputType.number,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: isNepali ? 'रकम (रु.)' : 'Amount (Rs.)',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(l10n.common_cancel),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.replacement,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () {
+              final val = int.tryParse(textController.text.trim());
+              if (val != null && val >= 0) {
+                Navigator.pop(ctx, val);
+              }
+            },
+            child: Text(l10n.common_save),
+          ),
+        ],
+      ),
+    );
+
+    if (result != null) {
+      await controller.updateReplacementCost(log.logDate, result);
+    }
+  }
+
   /// Home tab: monthly summary hero metrics, attendance/performance sections,
   /// and the fuel bill + report utilities.
   Widget _buildHomeTab(AttendanceState attendanceState) {
@@ -185,6 +242,9 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                     note: note,
                   ),
             );
+          },
+          onOpenReplaceCost: (log) {
+            _showReplaceCostDialog(context, log, controller);
           },
           onFutureDateTap: (logDate) {
             ref.read(toastServiceProvider).showError(

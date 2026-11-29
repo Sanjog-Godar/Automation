@@ -23,6 +23,7 @@ class CalendarGrid extends StatelessWidget {
   final void Function(String logDate, AttendanceStatus newStatus) onStatusChange;
   final void Function(AttendanceLog log) onOpenKm;
   final void Function(AttendanceLog log)? onOpenExtraTrip;
+  final void Function(AttendanceLog log)? onOpenReplaceCost;
   final void Function(String logDate)? onFutureDateTap;
 
   const CalendarGrid({
@@ -37,6 +38,7 @@ class CalendarGrid extends StatelessWidget {
     required this.onStatusChange,
     required this.onOpenKm,
     this.onOpenExtraTrip,
+    this.onOpenReplaceCost,
     this.onFutureDateTap,
   });
 
@@ -343,6 +345,7 @@ class CalendarGrid extends StatelessWidget {
                                           onStatusChange: onStatusChange,
                                           onOpenKm: onOpenKm,
                                           onOpenExtraTrip: onOpenExtraTrip,
+                                          onOpenReplaceCost: onOpenReplaceCost,
                                         );
                                       },
                                     ),
@@ -375,6 +378,7 @@ class CalendarGrid extends StatelessWidget {
                         onStatusChange: onStatusChange,
                         onOpenKm: onOpenKm,
                         onOpenExtraTrip: onOpenExtraTrip,
+                        onOpenReplaceCost: onOpenReplaceCost,
                       );
                     },
                     child: Container(

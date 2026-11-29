@@ -221,11 +221,22 @@ class MonthlyRunningSummaryTable extends StatelessWidget {
                 final adMonth = adMonthNamesShort[adDate.month - 1];
                 final englishDateFormatted = '${adDate.year} $adMonth ${adDate.day.toString().padLeft(2, '0')}';
 
-                final startKmStr = AppFormatters.formatNumber(item.kmStart ?? 0, locale);
-                final endKmStr = AppFormatters.formatNumber(item.kmEnd ?? 0, locale);
+                final isAutoReplaceKm = item.isAutoCalculatedReplaceKm;
+                final isNepali = locale.languageCode == 'ne';
+                final startKmStr = isAutoReplaceKm
+                    ? (isNepali ? 'सट्टा' : 'Replace')
+                    : AppFormatters.formatNumber(item.kmStart ?? 0, locale);
+                final endKmStr = isAutoReplaceKm
+                    ? (isNepali ? 'औसत' : 'Avg')
+                    : AppFormatters.formatNumber(item.kmEnd ?? 0, locale);
                 final totalKmStr = AppFormatters.formatUnit(item.kmTotal ?? 0, 'km', locale);
 
-                return Padding(
+                final rowPrimaryColor = isAutoReplaceKm ? const Color(0xFF991B1B) : AppColors.textPrimary;
+                final rowSubColor = isAutoReplaceKm ? const Color(0xFFB91C1C) : AppColors.textMuted;
+                final rowTotalColor = isAutoReplaceKm ? const Color(0xFFDC2626) : AppColors.primary;
+
+                return Container(
+                  color: isAutoReplaceKm ? const Color(0xFFFEE2E2) : Colors.transparent,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
@@ -238,21 +249,21 @@ class MonthlyRunningSummaryTable extends StatelessWidget {
                           children: [
                             Text(
                               nepaliDateFormatted,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontFamily: 'Mukta',
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
+                                color: rowPrimaryColor,
                                 height: 1.15,
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               englishDateFormatted,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w500,
-                                color: AppColors.textMuted,
+                                color: rowSubColor,
                               ),
                             ),
                           ],
@@ -265,10 +276,11 @@ class MonthlyRunningSummaryTable extends StatelessWidget {
                         child: Text(
                           startKmStr,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'Mukta',
                             fontSize: 13,
-                            color: AppColors.textPrimary,
+                            fontWeight: isAutoReplaceKm ? FontWeight.bold : FontWeight.normal,
+                            color: rowPrimaryColor,
                           ),
                         ),
                       ),
@@ -279,10 +291,11 @@ class MonthlyRunningSummaryTable extends StatelessWidget {
                         child: Text(
                           endKmStr,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'Mukta',
                             fontSize: 13,
-                            color: AppColors.textPrimary,
+                            fontWeight: isAutoReplaceKm ? FontWeight.bold : FontWeight.normal,
+                            color: rowPrimaryColor,
                           ),
                         ),
                       ),
@@ -293,11 +306,11 @@ class MonthlyRunningSummaryTable extends StatelessWidget {
                         child: Text(
                           totalKmStr,
                           textAlign: TextAlign.right,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'Mukta',
                             fontSize: 13.5,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.primary,
+                            color: rowTotalColor,
                           ),
                         ),
                       ),

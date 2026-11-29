@@ -43,6 +43,7 @@ class MonthlySummary {
     int totalExtraTips = 0;
     int totalAdvanceReceived = 0;
     int totalKm = 0;
+    int totalDeductions = 0;
 
     for (final log in logs) {
       if (log.isUnselected) {
@@ -53,6 +54,9 @@ class MonthlySummary {
         totalPresentDays += 1;
       } else if (log.status == AttendanceStatus.absentReplacement) {
         totalReplacementDays += 1;
+        totalDeductions += (log.replacementCost != null && log.replacementCost! >= 0)
+            ? log.replacementCost!
+            : replacementDeduction;
       }
 
       final tip = log.extraTipAmount ?? log.extraTripIncome;
@@ -63,7 +67,6 @@ class MonthlySummary {
     }
 
     final grossIncome = totalPresentDays * dailyWage + totalExtraIncome;
-    final totalDeductions = totalReplacementDays * replacementDeduction;
     final netIncome = grossIncome - totalDeductions;
 
     return MonthlySummary(

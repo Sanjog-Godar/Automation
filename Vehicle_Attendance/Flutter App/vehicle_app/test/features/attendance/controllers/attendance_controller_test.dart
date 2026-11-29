@@ -256,6 +256,55 @@ void main() {
       expect(() => container.refresh(attendanceControllerProvider), returnsNormally);
       expect(container.read(attendanceControllerProvider), isNotNull);
     });
+
+    test('calculateAlternatingAvgKm averages alternating prior days in the month', () {
+      // Days 1..7: day 1=80, day 2=100, day 3=Holiday(null), day 4=102, day 5=82, day 6=104, day 7=target
+      final logs = [
+        const AttendanceLog(logDate: '2026-01-01', status: AttendanceStatus.present, kmTotal: 80),
+        const AttendanceLog(logDate: '2026-01-02', status: AttendanceStatus.present, kmTotal: 100),
+        const AttendanceLog(logDate: '2026-01-03', status: AttendanceStatus.absentHoliday),
+        const AttendanceLog(logDate: '2026-01-04', status: AttendanceStatus.present, kmTotal: 102),
+        const AttendanceLog(logDate: '2026-01-05', status: AttendanceStatus.present, kmTotal: 82),
+        const AttendanceLog(logDate: '2026-01-06', status: AttendanceStatus.present, kmTotal: 104),
+        const AttendanceLog(logDate: '2026-01-07', status: AttendanceStatus.absentHoliday, isUnselected: true),
+      ];
+
+      // For day 7 (index 6): checks index 4 (82), index 2 (null - skipped), index 0 (80) => avg(82, 80) = 81
+      final avg = AttendanceController.calculateAlternatingAvgKm(logs, '2026-01-07');
+      expect(avg, 81);
+    });
+
+    test('updateReplacementCost updates only the target date without affecting other Replace dates', () async {
+      final initialLogs = [
+        const AttendanceLog(
+          logDate: '2026-01-01',
+          status: AttendanceStatus.absentReplacement,
+          replacementCost: 3000,
+          isUnselected: false,
+        ),
+        const AttendanceLog(
+          logDate: '2026-01-02',
+          status: AttendanceStatus.absentReplacement,
+          replacementCost: 3000,
+          isUnselected: false,
+        ),
+      ];
+
+      when(() => mockRepository.upsertAttendance(any())).thenAnswer(
+        (invocation) async => invocation.positionalArguments.first as AttendanceLog,
+      );
+
+      final container = createContainer(initialLogs);
+      final controller = container.read(attendanceControllerProvider.notifier);
+      await controller.loadMonth(2082, 9);
+
+      await controller.updateReplacementCost('2026-01-01', 3500);
+
+      final state = container.read(attendanceControllerProvider);
+      expect(state.logs[0].effectiveReplacementCost, 3500);
+      expect(state.logs[1].effectiveReplacementCost, 3000);
+      expect(state.summary.totalDeductions, 6500);
+    });
   });
 }
 
