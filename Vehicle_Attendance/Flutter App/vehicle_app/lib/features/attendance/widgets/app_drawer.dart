@@ -336,10 +336,10 @@ class AppDrawer extends ConsumerWidget {
                     },
                   ),
                   const SizedBox(height: 4),
-                  const Center(
+                  Center(
                     child: Text(
-                      'v1.3.1 • Mukta Font',
-                      style: TextStyle(
+                      'v${ref.watch(installedVersionProvider).asData?.value ?? "1.3.1"} • Mukta Font',
+                      style: const TextStyle(
                         fontSize: 11,
                         color: AppColors.textMuted,
                       ),

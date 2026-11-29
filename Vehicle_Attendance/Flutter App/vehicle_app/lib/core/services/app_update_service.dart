@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ota_update/ota_update.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -61,9 +62,26 @@ class AppUpdateService {
             ),
         _toastService = toastService ?? ToastService();
 
-  /// Checks remote version metadata against [AppConfig.currentBuildNumber].
+  /// Reads the actual installed version and build number from the OS package metadata,
+  /// falling back to [AppConfig] in unit tests where platform channels are absent.
+  Future<({String version, int buildNumber})> getInstalledPackageInfo() async {
+    try {
+      final pkg = await PackageInfo.fromPlatform();
+      final parsedBuild = int.tryParse(pkg.buildNumber);
+      if (parsedBuild != null && pkg.version.isNotEmpty) {
+        return (version: pkg.version, buildNumber: parsedBuild);
+      }
+    } catch (_) {}
+    return (
+      version: AppConfig.currentVersion,
+      buildNumber: AppConfig.currentBuildNumber,
+    );
+  }
+
+  /// Checks remote version metadata against the actual installed build number.
   Future<AppUpdateInfo?> checkForUpdate() async {
     try {
+      final installed = await getInstalledPackageInfo();
       final endpoint = '${AppConfig.apiBaseUrl}/version.json';
       final response = await _dio.get<Map<String, dynamic>>(
         endpoint,
@@ -74,7 +92,7 @@ class AppUpdateService {
 
       if (response.statusCode == 200 && response.data != null) {
         final info = AppUpdateInfo.fromJson(response.data!);
-        if (info.buildNumber > AppConfig.currentBuildNumber) {
+        if (info.buildNumber > installed.buildNumber) {
           return info;
         }
       }
@@ -100,10 +118,12 @@ class AppUpdateService {
       }
       await showUpdateDialog(context, info);
     } else if (!silent) {
+      final installed = await getInstalledPackageInfo();
+      if (!context.mounted) return;
       final l10n = AppLocalizations.of(context);
       _toastService.showSuccess(
-        l10n.update_up_to_date(AppConfig.currentVersion),
-        nepaliMessage: l10n.update_up_to_date(AppConfig.currentVersion),
+        l10n.update_up_to_date(installed.version),
+        nepaliMessage: l10n.update_up_to_date(installed.version),
       );
     }
   }
@@ -144,6 +164,7 @@ class _AppUpdateDialog extends StatefulWidget {
 
 class _AppUpdateDialogState extends State<_AppUpdateDialog> {
   bool _isDownloading = false;
+  bool _installTriggered = false;
   String _progressText = '0%';
   double _progressValue = 0.0;
   String? _statusMessage;
@@ -158,6 +179,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
   Future<void> _startUpdate(AppLocalizations l10n) async {
     setState(() {
       _isDownloading = true;
+      _installTriggered = false;
       _statusMessage = l10n.update_downloading('0');
     });
 
@@ -180,6 +202,8 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
               case OtaStatus.INSTALLING:
               case OtaStatus.INSTALLATION_DONE:
                 setState(() {
+                  _isDownloading = false;
+                  _installTriggered = true;
                   _progressValue = 1.0;
                   _statusMessage = l10n.update_installing;
                 });
@@ -340,7 +364,36 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
           ],
         ),
         actions: [
-          if (!_isDownloading) ...[
+          if (_installTriggered) ...[
+            TextButton(
+              onPressed: () {
+                widget.onDismissed?.call();
+                Navigator.pop(context);
+              },
+              child: Text(
+                l10n.common_cancel,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ),
+            ElevatedButton.icon(
+              onPressed: () => _fallbackToBrowser(l10n),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+              label: Text(
+                isNepali ? 'ब्राउजरबाट खोल्नुहोस्' : 'Open in Browser',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ] else if (!_isDownloading) ...[
             TextButton(
               onPressed: () {
                 widget.onDismissed?.call();
@@ -384,4 +437,10 @@ final appUpdateServiceProvider = Provider<AppUpdateService>((ref) {
   return AppUpdateService(
     toastService: ref.watch(toastServiceProvider),
   );
+});
+
+/// Reads the actual installed app version string from the OS package metadata.
+final installedVersionProvider = FutureProvider<String>((ref) async {
+  final info = await ref.read(appUpdateServiceProvider).getInstalledPackageInfo();
+  return info.version;
 });
