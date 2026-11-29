@@ -741,14 +741,17 @@ export function MonthlyAttendanceClient() {
     setTipModal(null);
   };
 
-  const handleOpenKm = (log: AttendanceLog) => {
-    // Check if the date is in the future
-    const selectedDate = new Date(log.log_date);
+  const isFutureDateStr = (dateStr: string) => {
+    const selectedDate = new Date(dateStr);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     selectedDate.setHours(0, 0, 0, 0);
-    
-    if (selectedDate > today) {
+    return selectedDate > today;
+  };
+
+  const handleOpenKm = (log: AttendanceLog) => {
+    // Check if the date is in the future
+    if (isFutureDateStr(log.log_date)) {
       showToast(
         'You cannot add KM for future dates',
         'भविष्यको मिति चयन गर्न सकिँदैन'
@@ -767,11 +770,103 @@ export function MonthlyAttendanceClient() {
     });
   };
 
+  const handleKmNavigate = (direction: -1 | 1) => {
+    if (!kmModal) return;
+
+    const currentIndex = fullMonthLogs.findIndex((l) => l.log_date === kmModal.log_date);
+    if (currentIndex === -1) return;
+
+    const targetIndex = currentIndex + direction;
+    if (targetIndex < 0 || targetIndex >= fullMonthLogs.length) return;
+
+    const targetLog = fullMonthLogs[targetIndex];
+    if (isFutureDateStr(targetLog.log_date)) return;
+
+    // Auto-save current date's KM if modified
+    const current = fullMonthLogs[currentIndex];
+    const prevStartStr =
+      current.km_start != null && !Number.isNaN(current.km_start)
+        ? String(current.km_start)
+        : "";
+    const prevEndStr =
+      current.km_end != null && !Number.isNaN(current.km_end)
+        ? String(current.km_end)
+        : "";
+
+    const hasChanged =
+      kmModal.km_start !== prevStartStr || kmModal.km_end !== prevEndStr;
+
+    if (hasChanged) {
+      const hasStart = kmModal.km_start.trim() !== "";
+      const hasEnd = kmModal.km_end.trim() !== "";
+
+      if (hasStart !== hasEnd) {
+        showToast(
+          'Please enter both Starting and Ending KM',
+          'सुरु र अन्तिम दुवै किलोमिटर भर्नुहोस्'
+        );
+        return;
+      }
+
+      const startKm = hasStart ? Number(kmModal.km_start) : 0;
+      const endKm = hasEnd ? Number(kmModal.km_end) : 0;
+
+      if (hasStart && hasEnd && endKm < startKm) {
+        showToast(
+          'Ending KM cannot be less than Starting KM',
+          'अन्तिम किलोमिटर सुरुभन्दा कम हुन सक्दैन'
+        );
+        return;
+      }
+
+      const totalKm = endKm > startKm ? endKm - startKm : 0;
+      const { isUnselected, ...cleanLog } = current;
+      mutation.mutate({
+        ...cleanLog,
+        km_start: startKm || null,
+        km_end: endKm || null,
+        km_total: totalKm || null,
+      });
+    }
+
+    setKmModal({
+      log_date: targetLog.log_date,
+      km_start:
+        targetLog.km_start != null && !Number.isNaN(targetLog.km_start)
+          ? String(targetLog.km_start)
+          : "",
+      km_end:
+        targetLog.km_end != null && !Number.isNaN(targetLog.km_end)
+          ? String(targetLog.km_end)
+          : "",
+    });
+  };
+
   const handleKmSubmit = () => {
     if (!kmModal) return;
-    
-    const startKm = kmModal.km_start ? Number(kmModal.km_start) : 0;
-    const endKm = kmModal.km_end ? Number(kmModal.km_end) : 0;
+
+    const hasStart = kmModal.km_start.trim() !== "";
+    const hasEnd = kmModal.km_end.trim() !== "";
+
+    if (hasStart !== hasEnd) {
+      showToast(
+        'Please enter both Starting and Ending KM',
+        'सुरु र अन्तिम दुवै किलोमिटर भर्नुहोस्'
+      );
+      return;
+    }
+
+    const startKm = hasStart ? Number(kmModal.km_start) : 0;
+    const endKm = hasEnd ? Number(kmModal.km_end) : 0;
+
+    if (hasStart && hasEnd && endKm < startKm) {
+      showToast(
+        'Ending KM cannot be less than Starting KM',
+        'अन्तिम किलोमिटर सुरुभन्दा कम हुन सक्दैन'
+      );
+      return;
+    }
+
     const totalKm = endKm > startKm ? endKm - startKm : 0;
     
     const current = fullMonthLogs.find((l) => l.log_date === kmModal.log_date)!;
@@ -1534,78 +1629,189 @@ export function MonthlyAttendanceClient() {
           </div>
         )}
 
-        {kmModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-            <div className="w-full max-w-sm mx-4 rounded-lg bg-white p-4 shadow-lg">
-              <h3 className="mb-2 text-base font-semibold text-gray-900">
-                Kilometer Details
-              </h3>
-              <p className="mb-3 text-xs text-gray-600">
-                Enter the starting and ending kilometer readings for the day.
-              </p>
-              <div className="mb-2 flex flex-col gap-1">
-                <label className="text-xs text-gray-700">Starting KM</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={kmModal.km_start}
-                  onChange={(e) =>
-                    setKmModal((prev) =>
-                      prev
-                        ? { ...prev, km_start: e.target.value }
-                        : prev
-                    )
-                  }
-                  className="w-full rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-purple-500"
-                  placeholder="e.g. 12300"
-                />
-              </div>
-              <div className="mb-3 flex flex-col gap-1">
-                <label className="text-xs text-gray-700">
-                  Ending KM
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={kmModal.km_end}
-                  onChange={(e) =>
-                    setKmModal((prev) =>
-                      prev
-                        ? { ...prev, km_end: e.target.value }
-                        : prev
-                    )
-                  }
-                  className="w-full rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-purple-500"
-                  placeholder="e.g. 12350"
-                />
-              </div>
-              {kmModal.km_start && kmModal.km_end && Number(kmModal.km_end) > Number(kmModal.km_start) && (
-                <div className="mb-3 rounded bg-purple-50 p-2 text-center">
-                  <span className="text-xs text-gray-600">Total KM: </span>
-                  <span className="text-sm font-bold text-purple-600">
-                    {Number(kmModal.km_end) - Number(kmModal.km_start)} km
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-end gap-2 text-sm">
+        {kmModal && (() => {
+          const kmCurrentIndex = fullMonthLogs.findIndex((l) => l.log_date === kmModal.log_date);
+          const canGoPrev = kmCurrentIndex > 0;
+          const canGoNext =
+            kmCurrentIndex >= 0 &&
+            kmCurrentIndex < fullMonthLogs.length - 1 &&
+            !isFutureDateStr(fullMonthLogs[kmCurrentIndex + 1].log_date);
+          const kmAdDate = new Date(kmModal.log_date);
+          const kmNepaliDate = new NepaliDate(kmAdDate);
+          const kmNepaliDateStr = `${NEPALI_MONTHS[kmNepaliDate.getMonth()]} ${toNepaliNumber(kmNepaliDate.getDate())}, ${toNepaliNumber(kmNepaliDate.getYear())}`;
+
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-2">
+              <div className="flex items-center justify-center gap-3 w-full max-w-lg">
+                {/* Left (Previous Date) Floating Button */}
                 <button
                   type="button"
-                  onClick={handleKmCancel}
-                  className="rounded border border-gray-300 px-3 py-1 text-gray-700 hover:bg-gray-50"
+                  onClick={() => handleKmNavigate(-1)}
+                  disabled={!canGoPrev}
+                  aria-label="Previous day"
+                  title="Previous day"
+                  className={`hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/95 shadow-lg border border-gray-200 transition ${
+                    canGoPrev
+                      ? "text-gray-800 hover:bg-purple-600 hover:text-white hover:border-purple-600 cursor-pointer"
+                      : "text-gray-300 opacity-50 cursor-not-allowed"
+                  }`}
                 >
-                  Cancel
+                  <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                  </svg>
                 </button>
+
+                <div className="w-full max-w-sm rounded-lg bg-white p-4 shadow-lg">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h3 className="text-base font-semibold text-gray-900">
+                      Kilometer Details
+                    </h3>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleKmNavigate(-1)}
+                        disabled={!canGoPrev}
+                        aria-label="Previous day"
+                        className={`sm:hidden rounded border px-2 py-0.5 text-xs font-bold ${
+                          canGoPrev
+                            ? "border-gray-300 text-gray-700 hover:bg-gray-100"
+                            : "border-gray-200 text-gray-300 cursor-not-allowed"
+                        }`}
+                      >
+                        &lt;
+                      </button>
+                      <span className="rounded-full bg-purple-50 border border-purple-200 px-2.5 py-0.5 text-xs font-semibold text-purple-700 font-mukta">
+                        {kmNepaliDateStr} ({kmModal.log_date})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleKmNavigate(1)}
+                        disabled={!canGoNext}
+                        aria-label="Next day"
+                        className={`sm:hidden rounded border px-2 py-0.5 text-xs font-bold ${
+                          canGoNext
+                            ? "border-gray-300 text-gray-700 hover:bg-gray-100"
+                            : "border-gray-200 text-gray-300 cursor-not-allowed"
+                        }`}
+                      >
+                        &gt;
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mb-3 text-xs text-gray-600">
+                    Enter the starting and ending kilometer readings for the day.
+                  </p>
+                  <div className="mb-2 flex flex-col gap-1">
+                    <label className="text-xs text-gray-700">Starting KM</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={kmModal.km_start}
+                      onChange={(e) =>
+                        setKmModal((prev) =>
+                          prev
+                            ? { ...prev, km_start: e.target.value }
+                            : prev
+                        )
+                      }
+                      className="w-full rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      placeholder="e.g. 12300"
+                    />
+                  </div>
+                  <div className="mb-3 flex flex-col gap-1">
+                    <label className="text-xs text-gray-700">
+                      Ending KM
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={kmModal.km_end}
+                      onChange={(e) =>
+                        setKmModal((prev) =>
+                          prev
+                            ? { ...prev, km_end: e.target.value }
+                            : prev
+                        )
+                      }
+                      className="w-full rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      placeholder="e.g. 12350"
+                    />
+                  </div>
+                  {kmModal.km_start && kmModal.km_end && Number(kmModal.km_end) > Number(kmModal.km_start) && (
+                    <div className="mb-3 rounded bg-purple-50 p-2 text-center">
+                      <span className="text-xs text-gray-600">Total KM: </span>
+                      <span className="text-sm font-bold text-purple-600">
+                        {Number(kmModal.km_end) - Number(kmModal.km_start)} km
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleKmNavigate(-1)}
+                        disabled={!canGoPrev}
+                        className={`rounded border px-2.5 py-1 text-xs font-medium ${
+                          canGoPrev
+                            ? "border-gray-300 text-gray-700 hover:bg-gray-50"
+                            : "border-gray-200 text-gray-300 cursor-not-allowed"
+                        }`}
+                      >
+                        &larr; Prev
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleKmNavigate(1)}
+                        disabled={!canGoNext}
+                        className={`rounded border px-2.5 py-1 text-xs font-medium ${
+                          canGoNext
+                            ? "border-gray-300 text-gray-700 hover:bg-gray-50"
+                            : "border-gray-200 text-gray-300 cursor-not-allowed"
+                        }`}
+                      >
+                        Next &rarr;
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleKmCancel}
+                        className="rounded border border-gray-300 px-3 py-1 text-gray-700 hover:bg-gray-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleKmSubmit}
+                        className="rounded bg-purple-600 px-3 py-1 font-semibold text-white hover:bg-purple-700"
+                      >
+                        Save KM
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right (Next Date) Floating Button */}
                 <button
                   type="button"
-                  onClick={handleKmSubmit}
-                  className="rounded bg-purple-600 px-3 py-1 font-semibold text-white hover:bg-purple-700"
+                  onClick={() => handleKmNavigate(1)}
+                  disabled={!canGoNext}
+                  aria-label="Next day"
+                  title="Next day"
+                  className={`hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/95 shadow-lg border border-gray-200 transition ${
+                    canGoNext
+                      ? "text-gray-800 hover:bg-purple-600 hover:text-white hover:border-purple-600 cursor-pointer"
+                      : "text-gray-300 opacity-50 cursor-not-allowed"
+                  }`}
                 >
-                  Save KM
+                  <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                  </svg>
                 </button>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {fuelBillModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
