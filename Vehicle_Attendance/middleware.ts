@@ -18,6 +18,15 @@ export function middleware(req: NextRequest) {
     });
   }
 
+  const isPublicAsset =
+    pathname === '/version.json' ||
+    pathname === '/bolero-attendance.apk' ||
+    pathname === '/bolero.png';
+
+  if (isPublicAsset) {
+    return NextResponse.next();
+  }
+
   const isLoginPage = pathname === '/login';
   const hasAuthCookie = req.cookies.has('sb-access-token');
 
@@ -35,5 +44,5 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/((?!api|_next/static|_next/image|favicon.ico|version.json|bolero-attendance.apk|bolero.png).*)'],
 };
