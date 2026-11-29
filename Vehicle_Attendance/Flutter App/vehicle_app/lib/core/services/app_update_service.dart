@@ -46,6 +46,8 @@ class AppUpdateInfo {
 class AppUpdateService {
   final Dio _dio;
   final ToastService _toastService;
+  bool _isDialogOpen = false;
+  int? _dismissedBuildNumber;
 
   AppUpdateService({
     Dio? dio,
@@ -87,10 +89,15 @@ class AppUpdateService {
     BuildContext context, {
     bool silent = true,
   }) async {
+    if (_isDialogOpen) return;
+
     final info = await checkForUpdate();
     if (!context.mounted) return;
 
     if (info != null) {
+      if (silent && _dismissedBuildNumber == info.buildNumber) {
+        return;
+      }
       await showUpdateDialog(context, info);
     } else if (!silent) {
       final l10n = AppLocalizations.of(context);
@@ -105,19 +112,31 @@ class AppUpdateService {
   Future<void> showUpdateDialog(
     BuildContext context,
     AppUpdateInfo info,
-  ) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => _AppUpdateDialog(info: info),
-    );
+  ) async {
+    if (_isDialogOpen) return;
+    _isDialogOpen = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => _AppUpdateDialog(
+          info: info,
+          onDismissed: () {
+            _dismissedBuildNumber = info.buildNumber;
+          },
+        ),
+      );
+    } finally {
+      _isDialogOpen = false;
+    }
   }
 }
 
 class _AppUpdateDialog extends StatefulWidget {
   final AppUpdateInfo info;
+  final VoidCallback? onDismissed;
 
-  const _AppUpdateDialog({required this.info});
+  const _AppUpdateDialog({required this.info, this.onDismissed});
 
   @override
   State<_AppUpdateDialog> createState() => _AppUpdateDialogState();
@@ -323,7 +342,10 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
         actions: [
           if (!_isDownloading) ...[
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () {
+                widget.onDismissed?.call();
+                Navigator.pop(context);
+              },
               child: Text(
                 l10n.update_btn_later,
                 style: const TextStyle(

@@ -39,7 +39,7 @@ class AttendanceScreen extends ConsumerStatefulWidget {
   ConsumerState<AttendanceScreen> createState() => _AttendanceScreenState();
 }
 
-class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
+class _AttendanceScreenState extends ConsumerState<AttendanceScreen> with WidgetsBindingObserver {
   static const int _homeTab = 0;
 
   int _selectedTab = _homeTab;
@@ -48,6 +48,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Future.microtask(() {
       final state = ref.read(attendanceControllerProvider);
       if (state.logs.isEmpty) {
@@ -70,7 +71,15 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      ref.read(appUpdateServiceProvider).checkForUpdateAndPrompt(context, silent: true);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scrollController.dispose();
     super.dispose();
   }
