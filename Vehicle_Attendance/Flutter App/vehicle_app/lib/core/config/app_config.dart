@@ -103,7 +103,7 @@ class AppConfig {
   static const String languagePrefsKey = 'selected_language_code';
 
   /// Current application version string and build number.
-  static const String currentVersion = '1.3.2';
-  static const int currentBuildNumber = 7;
+  static const String currentVersion = '1.3.3';
+  static const int currentBuildNumber = 8;
 }
 
