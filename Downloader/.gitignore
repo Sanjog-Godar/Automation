@@ -1,0 +1,66 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+ENV/
+env/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Documentation: keep only the README
+*.md
+!README.md
+
+# MultiGrab specific
+.multigrab/
+*.log
+
+# Downloaded videos (if testing in project dir)
+*.mp4
+*.mkv
+*.webm
+*.mp3
+*.m4a
+
+# Thumbnails
+*.jpg
+*.jpeg
+*.png
+*.webp
+
+# Subtitles
+*.srt
+*.vtt
+*.ass
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
