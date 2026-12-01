@@ -186,7 +186,11 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
     if (defaultTargetPlatform == TargetPlatform.android) {
       try {
         _otaSubscription = OtaUpdate()
-            .execute(widget.info.apkUrl, destinationFilename: 'bolero_attendance.apk')
+            .execute(
+              widget.info.apkUrl,
+              destinationFilename: 'bolero_attendance.apk',
+              usePackageInstaller: true,
+            )
             .listen(
           (OtaEvent event) {
             if (!mounted) return;

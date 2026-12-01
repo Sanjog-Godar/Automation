@@ -53,6 +53,7 @@ class VideoItem:
     
     # UI state
     include: bool = True  # Whether to download this video
+    download_requested: bool = False  # Queued to download once metadata is ready
     
     def __post_init__(self):
         """Validate and normalize data after initialization."""

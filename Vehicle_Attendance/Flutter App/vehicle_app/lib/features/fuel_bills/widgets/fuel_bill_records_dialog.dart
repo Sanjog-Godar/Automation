@@ -537,7 +537,20 @@ class _BillRecordCard extends StatelessWidget {
     final actual = bill.actualLiters;
     final expected = bill.expectedLiters;
     final bool hasActual = actual != null;
-    final bool isMoreOrEqual = hasActual && actual >= expected;
+    final double diff = hasActual ? (actual - expected) : 0.0;
+    final double absDiff = double.parse(diff.abs().toStringAsFixed(2));
+    final bool isLess = hasActual && diff < -0.005;
+    final bool isMore = hasActual && diff > 0.005;
+    final bool isMoreOrEqual = hasActual && !isLess;
+    final isNepali = locale.languageCode == 'ne';
+    final diffFormatted = AppFormatters.formatUnit(absDiff, 'L', locale);
+    final String diffBadgeText = !hasActual
+        ? ''
+        : isLess
+            ? '-$diffFormatted (${isNepali ? 'कम' : 'Less'})'
+            : isMore
+                ? '+$diffFormatted (${isNepali ? 'बढी' : 'More'})'
+                : (isNepali ? '० लि. (ठिक)' : '0 L (Exact)');
 
     final Color actualTextColor = !hasActual
         ? AppColors.textMuted
@@ -622,9 +635,7 @@ class _BillRecordCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 2),
                       Text(
-                        isMoreOrEqual
-                            ? (locale.languageCode == 'ne' ? 'पर्याप्त' : 'Sufficient')
-                            : (locale.languageCode == 'ne' ? 'कम' : 'Short'),
+                        diffBadgeText,
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.bold,

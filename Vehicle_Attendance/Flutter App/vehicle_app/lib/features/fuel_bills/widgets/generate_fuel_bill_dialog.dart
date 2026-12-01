@@ -47,6 +47,9 @@ class _GenerateFuelBillDialogState
             : AppConstants.defaultLastFuelBillDate);
     _startDate = _computeNextDay(_lastBillDate);
     _endDate = NepalClock.todayDateString();
+    _actualLitersController.addListener(() {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -359,6 +362,60 @@ class _GenerateFuelBillDialogState
                 ),
               ),
             ),
+            if (_actualLitersController.text.trim().isNotEmpty &&
+                double.tryParse(_actualLitersController.text.trim()) != null) ...[
+              const SizedBox(height: 10),
+              Builder(builder: (context) {
+                final actual = double.parse(_actualLitersController.text.trim());
+                final diff = actual - expectedLiters;
+                final absDiff = double.parse(diff.abs().toStringAsFixed(2));
+                final isLess = diff < -0.005;
+                final isMore = diff > 0.005;
+                final isNepali = locale.languageCode == 'ne';
+                final diffFormatted = AppFormatters.formatUnit(absDiff, 'L', locale);
+                final bgColor = isLess ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7);
+                final borderColor = isLess ? const Color(0xFFFCA5A5) : const Color(0xFF86EFAC);
+                final textColor = isLess ? const Color(0xFFDC2626) : const Color(0xFF15803D);
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        isLess
+                            ? (isNepali ? 'कम इन्धन:' : 'Less Fuel:')
+                            : isMore
+                                ? (isNepali ? 'बढी इन्धन:' : 'More Fuel:')
+                                : (isNepali ? 'ठिक इन्धन:' : 'Exact Match:'),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: textColor,
+                        ),
+                      ),
+                      Text(
+                        isLess
+                            ? '-$diffFormatted (${isNepali ? 'कम' : 'Less'})'
+                            : isMore
+                                ? '+$diffFormatted (${isNepali ? 'बढी' : 'More'})'
+                                : (isNepali ? '० लि. (ठिक)' : '0 L (Exact)'),
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                          color: textColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
             const SizedBox(height: 20),
 
             // ── Action Buttons ────────────────────────────────────────────

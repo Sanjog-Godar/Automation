@@ -82,24 +82,40 @@ class MultiGrabController:
         # Ensure download folder exists
         self.settings.ensure_download_folder_exists()
         
-        # Filter videos that are ready and included
+        # Filter videos that are ready or still fetching metadata
         videos_to_download = [
             v for v in self.app.videos
             if v.include and v.status == DownloadStatus.READY
         ]
+        pending_videos = [
+            v for v in self.app.videos
+            if v.include and v.status in [DownloadStatus.PENDING, DownloadStatus.FETCHING]
+        ]
         
-        if not videos_to_download:
+        if not videos_to_download and not pending_videos:
             self.app.show_status("No videos ready to download", error=True)
             return
+        
+        # Mark still-fetching videos to auto-start once metadata is ready
+        for video in pending_videos:
+            video.download_requested = True
         
         # Update UI
         self.app.download_button.configure(state="disabled")
         self.app.cancel_button.configure(state="normal")
-        self.app.show_status(f"Starting download of {len(videos_to_download)} video(s)...")
+        total_count = len(videos_to_download) + len(pending_videos)
+        if pending_videos:
+            self.app.show_status(
+                f"Starting {len(videos_to_download)} download(s) ({len(pending_videos)} waiting for metadata)..."
+            )
+        else:
+            self.app.show_status(f"Starting download of {total_count} video(s)...")
         
-        # Submit download tasks to executor
+        # Submit ready download tasks to executor
         for video in videos_to_download:
+            video.download_requested = False
             video.status = DownloadStatus.QUEUED
+            self.app.update_video(video.url)
             self._submit_download(video)
     
     def _submit_download(self, video: VideoItem):
@@ -117,8 +133,9 @@ class MultiGrabController:
     
     def handle_cancel_all(self):
         """Handle cancelling all active downloads."""
-        # Cancel all active downloads
+        # Cancel all active downloads and clear pending auto-starts
         for video in self.app.videos:
+            video.download_requested = False
             if video.status in [DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED]:
                 self.download_manager.cancel_download(video.url)
         
@@ -162,13 +179,13 @@ class MultiGrabController:
     
     def _poll_progress(self):
         """Poll the progress queue and update GUI."""
-        try:
-            # Process all available progress updates
-            while not self.download_manager.progress_queue.empty():
+        # Process all available progress updates without letting one bad item drop the rest
+        while not self.download_manager.progress_queue.empty():
+            try:
                 progress_data = self.download_manager.progress_queue.get_nowait()
                 self._handle_progress_update(progress_data)
-        except Exception as e:
-            print(f"Error polling progress: {e}")
+            except Exception as e:
+                print(f"Error polling progress: {e}")
         
         # Schedule next poll
         self.app.after(100, self._poll_progress)
@@ -232,7 +249,14 @@ class MultiGrabController:
                         widget.quality_combo.set(default_quality.label)
                         video.selected_quality = default_quality.format_id
             
-            self.app.show_status(f"Ready: {video.title or url}")
+            if video.download_requested and video.include:
+                video.download_requested = False
+                video.status = DownloadStatus.QUEUED
+                self.app.update_video(url)
+                self._submit_download(video)
+                self.app.show_status(f"Starting download: {video.title or url}")
+            else:
+                self.app.show_status(f"Ready: {video.title or url}")
         
         elif status == DownloadStatus.FAILED:
             error = data.get('error', 'Unknown error')
@@ -249,7 +273,9 @@ class MultiGrabController:
                 wait_time = min(2 ** (retry_count - 1), 10)  # 1s, 2s, 4s, max 10s
                 threading.Timer(wait_time, lambda: self._submit_download(video)).start()
             else:
+                video.download_requested = False
                 self.app.show_status(f"Failed: {error}", error=True)
+                self._check_all_complete()
         
         elif status == DownloadStatus.DOWNLOADING:
             progress = data.get('progress', 0)
@@ -267,13 +293,8 @@ class MultiGrabController:
                 status_text += f" ({message})"
             self.app.show_status(status_text)
             
-            # Auto-remove completed video after a short delay
-            def auto_remove():
-                import time
-                time.sleep(2)  # Wait 2 seconds to show completion
-                self.app.after(0, lambda: self._auto_remove_video(video))
-            
-            threading.Thread(target=auto_remove, daemon=True).start()
+            # Auto-remove completed video after a short delay on the main thread
+            self.app.after(2000, lambda v=video: self._auto_remove_video(v))
             
             # Check if all downloads are complete
             self._check_all_complete()
@@ -296,6 +317,9 @@ class MultiGrabController:
             
             # Rebuild list
             self.app._rebuild_video_list()
+            
+            if not self.app.videos:
+                self.app.overall_progress.set(0)
             
             self.app.show_status(f"Removed completed video: {video.title or 'Video'}")
     
@@ -322,6 +346,7 @@ class MultiGrabController:
         active_downloads = [
             v for v in self.app.videos
             if v.status in [DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED, DownloadStatus.MERGING]
+            or (v.include and v.download_requested)
         ]
         
         if not active_downloads:

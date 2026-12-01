@@ -146,7 +146,7 @@ def format_bytes(bytes_value: Optional[int]) -> str:
     return f"{size:.1f} {units[unit_index]}"
 
 
-def format_duration(seconds: Optional[int]) -> str:
+def format_duration(seconds: Optional[float]) -> str:
     """
     Format duration in seconds to human-readable string.
     
@@ -156,12 +156,13 @@ def format_duration(seconds: Optional[int]) -> str:
     Returns:
         Formatted string (e.g., '1:23:45', '5:30')
     """
-    if seconds is None or seconds == 0:
+    if seconds is None or seconds <= 0:
         return "Unknown"
     
-    hours = seconds // 3600
-    minutes = (seconds % 3600) // 60
-    secs = seconds % 60
+    total_seconds = int(seconds)
+    hours = total_seconds // 3600
+    minutes = (total_seconds % 3600) // 60
+    secs = total_seconds % 60
     
     if hours > 0:
         return f"{hours}:{minutes:02d}:{secs:02d}"
@@ -185,7 +186,7 @@ def format_speed(bytes_per_second: Optional[float]) -> str:
     return f"{format_bytes(int(bytes_per_second))}/s"
 
 
-def format_eta(seconds: Optional[int]) -> str:
+def format_eta(seconds: Optional[float]) -> str:
     """
     Format ETA in seconds to human-readable string.
     
@@ -195,18 +196,19 @@ def format_eta(seconds: Optional[int]) -> str:
     Returns:
         Formatted string (e.g., '5m 30s', '1h 23m')
     """
-    if seconds is None or seconds == 0:
+    if seconds is None or seconds <= 0:
         return "Unknown"
     
-    if seconds < 60:
-        return f"{seconds}s"
-    elif seconds < 3600:
-        minutes = seconds // 60
-        secs = seconds % 60
+    total_seconds = int(seconds)
+    if total_seconds < 60:
+        return f"{total_seconds}s"
+    elif total_seconds < 3600:
+        minutes = total_seconds // 60
+        secs = total_seconds % 60
         return f"{minutes}m {secs}s"
     else:
-        hours = seconds // 3600
-        minutes = (seconds % 3600) // 60
+        hours = total_seconds // 3600
+        minutes = (total_seconds % 3600) // 60
         return f"{hours}h {minutes}m"
 
 

@@ -2237,6 +2237,38 @@ export function MonthlyAttendanceClient() {
                 <p className="text-xs text-gray-500 mt-1">
                   Enter the actual liters provided by the company
                 </p>
+                {fuelBillModal.actual_liters.trim() !== "" && !Number.isNaN(Number(fuelBillModal.actual_liters)) && (() => {
+                  const actual = Number(fuelBillModal.actual_liters);
+                  const expected = fuelBillCalculatedKm.expectedLiters;
+                  const diff = Number((actual - expected).toFixed(2));
+                  const absDiff = Math.abs(diff);
+                  const isLess = diff < -0.005;
+                  const isMore = diff > 0.005;
+                  return (
+                    <div
+                      className={`mt-2 rounded-lg border px-3 py-2 text-xs font-semibold flex items-center justify-between ${
+                        isLess
+                          ? "bg-red-50 border-red-200 text-red-700"
+                          : "bg-green-50 border-green-200 text-green-700"
+                      }`}
+                    >
+                      <span>
+                        {isLess
+                          ? "Less Fuel Received / कम इन्धन:"
+                          : isMore
+                          ? "More Fuel Received / बढी इन्धन:"
+                          : "Exact Fuel Match / ठिक इन्धन:"}
+                      </span>
+                      <span className="text-sm font-bold">
+                        {isLess
+                          ? `-${absDiff} L (${absDiff} L Less)`
+                          : isMore
+                          ? `+${absDiff} L (${absDiff} L More)`
+                          : "0 L (Exact)"}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="flex justify-end gap-3">
@@ -2567,10 +2599,17 @@ export function MonthlyAttendanceClient() {
                     <th className="px-3 py-2 text-right font-semibold text-gray-700">Total KM</th>
                     <th className="px-3 py-2 text-right font-semibold text-gray-700">Expected Liters</th>
                     <th className="px-3 py-2 text-right font-semibold text-gray-700">Actual Liters</th>
+                    <th className="px-3 py-2 text-right font-semibold text-gray-700">Difference (More / Less)</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {fuelBills.map((bill, index) => (
+                  {fuelBills.map((bill, index) => {
+                    const hasActual = bill.actual_liters != null;
+                    const diff = hasActual ? Number((bill.actual_liters! - bill.expected_liters).toFixed(2)) : 0;
+                    const absDiff = Math.abs(diff);
+                    const isLess = hasActual && diff < -0.005;
+                    const isMore = hasActual && diff > 0.005;
+                    return (
                     <tr key={index} className="border-b border-gray-200 hover:bg-gray-50">
                       <td className="px-3 py-3 text-gray-700">
                         {bill.start_date} → {bill.end_date}
@@ -2582,10 +2621,30 @@ export function MonthlyAttendanceClient() {
                         {bill.expected_liters.toLocaleString()} L
                       </td>
                       <td className="px-3 py-3 text-right font-medium text-green-600">
-                        {bill.actual_liters ? `${bill.actual_liters.toLocaleString()} L` : '-'}
+                        {bill.actual_liters != null ? `${bill.actual_liters.toLocaleString()} L` : '-'}
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        {!hasActual ? (
+                          <span className="text-gray-400">-</span>
+                        ) : (
+                          <span
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                              isLess
+                                ? "bg-red-100 text-red-700"
+                                : "bg-green-100 text-green-700"
+                            }`}
+                          >
+                            {isLess
+                              ? `-${absDiff} L Less`
+                              : isMore
+                              ? `+${absDiff} L More`
+                              : "0 L Exact"}
+                          </span>
+                        )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -4,6 +4,7 @@ yt-dlp wrapper and download management for MultiGrab.
 import os
 import queue
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional, Dict, Any, List, Callable, Tuple
@@ -65,6 +66,7 @@ class DownloadManager:
         self.executor: Optional[ThreadPoolExecutor] = None
         self.progress_queue: queue.Queue = queue.Queue()
         self.active_downloads: Dict[str, threading.Event] = {}  # url -> cancel_event
+        self._last_progress_emit: Dict[str, float] = {}
         self._lock = threading.Lock()
     
     def start(self) -> None:
@@ -104,6 +106,7 @@ class DownloadManager:
             'no_warnings': True,
             'extract_flat': False,
             'ignoreerrors': False,
+            'socket_timeout': 15,
         }
         
         apply_cookie_options(ydl_opts, settings)
@@ -268,6 +271,11 @@ class DownloadManager:
                 'outtmpl': output_template,
                 'quiet': True,
                 'no_warnings': True,
+                'concurrent_fragment_downloads': 8,
+                'http_chunk_size': 10485760,
+                'retries': 5,
+                'fragment_retries': 5,
+                'socket_timeout': 30,
                 'progress_hooks': [lambda d: self._progress_hook(d, video, cancel_event)],
             }
             
@@ -351,6 +359,7 @@ class DownloadManager:
             # Remove from active downloads
             with self._lock:
                 self.active_downloads.pop(video.url, None)
+            self._last_progress_emit.pop(video.url, None)
     
     def _handle_download_failure(self, video: VideoItem, error_text: str) -> None:
         """
@@ -471,14 +480,18 @@ class DownloadManager:
             video.download_speed = data.get('speed')
             video.eta = data.get('eta')
             
-            self._send_progress(video.url, {
-                'status': DownloadStatus.DOWNLOADING,
-                'progress': video.progress_percent,
-                'speed': video.download_speed,
-                'eta': video.eta,
-                'downloaded': video.downloaded_bytes,
-                'total': video.total_bytes,
-            })
+            now = time.monotonic()
+            last_emit = self._last_progress_emit.get(video.url, 0.0)
+            if now - last_emit >= 0.1:
+                self._last_progress_emit[video.url] = now
+                self._send_progress(video.url, {
+                    'status': DownloadStatus.DOWNLOADING,
+                    'progress': video.progress_percent,
+                    'speed': video.download_speed,
+                    'eta': video.eta,
+                    'downloaded': video.downloaded_bytes,
+                    'total': video.total_bytes,
+                })
         
         elif status == 'finished':
             video.status = DownloadStatus.MERGING

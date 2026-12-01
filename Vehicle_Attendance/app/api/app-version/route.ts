@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server';
 
 export async function GET() {
   const versionData = {
-    "version": "1.3.1",
-    "buildNumber": 6,
+    "version": "1.3.2",
+    "buildNumber": 7,
     "releaseDate": "2026-11-29",
     "apkUrl": "https://vehiclemgmt.vercel.app/bolero-attendance.apk",
-    "releaseNotes": "Auto-check updates on app resume without needing to log out",
-    "releaseNotesNe": "सुधारहरू र नयाँ सुविधाहरू (v1.3.1)"
+    "releaseNotes": "Use PackageInfo for real version check and improve OTA install flow",
+    "releaseNotesNe": "सुधारहरू र नयाँ सुविधाहरू (v1.3.2)"
 };
 
   return NextResponse.json(versionData, {
