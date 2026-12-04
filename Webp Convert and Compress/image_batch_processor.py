@@ -389,12 +389,12 @@ class ImageBatchProcessor(ctk.CTk):
             number_of_steps=100,
             command=self.update_watermark_opacity_label
         )
-        self.watermark_opacity_slider.set(80)
+        self.watermark_opacity_slider.set(100)
         self.watermark_opacity_slider.pack(side="left", fill="x", expand=True, padx=(0, 10))
         
         self.watermark_opacity_label = ctk.CTkLabel(
             watermark_opacity_frame,
-            text="80%",
+            text="100%",
             width=50
         )
         self.watermark_opacity_label.pack(side="right")
@@ -869,6 +869,41 @@ class ImageBatchProcessor(ctk.CTk):
             )
             return None
         
+    def apply_watermark(self, target_img, watermark_image, watermark_opacity):
+        """Apply proportionally scaled and positioned watermark to any image size."""
+        base_rgba = target_img.convert("RGBA")
+
+        # Scale watermark to ~45% of image width (never exceeding 15% of height or 1.0x original size)
+        scale_factor = min(
+            (target_img.width * 0.45) / watermark_image.width,
+            (target_img.height * 0.15) / watermark_image.height,
+            1.0,
+        )
+
+        new_wm_width = max(1, int(watermark_image.width * scale_factor))
+        new_wm_height = max(1, int(watermark_image.height * scale_factor))
+
+        if scale_factor < 1.0:
+            wm = watermark_image.resize((new_wm_width, new_wm_height), Image.LANCZOS)
+        else:
+            wm = watermark_image.copy()
+
+        # Normalize watermark alpha so 100% slider opacity uses full alpha range (preserving transparency)
+        alpha = wm.split()[3]
+        _, max_alpha = alpha.getextrema()
+        if max_alpha > 0:
+            alpha_scale = (255.0 / max_alpha) * (watermark_opacity / 100.0)
+            alpha = alpha.point(lambda p: min(255, int(p * alpha_scale)))
+            wm.putalpha(alpha)
+
+        wm_x = max(0, (target_img.width - wm.width) // 2)
+        wm_y = max(0, min(target_img.height - wm.height, int(target_img.height * 0.75) - wm.height // 2))
+
+        overlay = Image.new("RGBA", base_rgba.size, (0, 0, 0, 0))
+        overlay.paste(wm, (wm_x, wm_y), wm)
+        composited = Image.alpha_composite(base_rgba, overlay)
+        return composited.convert("RGB")
+
     def process_images(self):
         try:
             # DEBUG: Check watermark
@@ -990,53 +1025,8 @@ class ImageBatchProcessor(ctk.CTk):
                             # Resize to exact dimensions using LANCZOS resampling
                             details_img = img_cropped.resize((details_width, details_height), Image.LANCZOS)
                         
-                        # Apply watermark with transparency integrity on temporary RGBA layer
-                        details_rgba = details_img.convert("RGBA")
-                        wm = watermark_image.copy()
-                        
-                        # PROPORTIONAL WATERMARK SCALING: Scale watermark based on image size
-                        # Reference dimensions: 1920x1200 with original watermark size (400x200)
-                        # Logic: Scale down for images smaller than reference, never upscale
-                        reference_width = 1920
-                        reference_height = 1200
-                        
-                        # Calculate scale factor based on both dimensions (use minimum to maintain aspect ratio)
-                        scale_factor_width = details_img.width / reference_width
-                        scale_factor_height = details_img.height / reference_height
-                        scale_factor = min(scale_factor_width, scale_factor_height)
-                        
-                        # Never upscale the watermark beyond its original size
-                        scale_factor = min(scale_factor, 1.0)
-                        
-                        # Calculate new watermark dimensions
-                        new_wm_width = int(watermark_image.width * scale_factor)
-                        new_wm_height = int(watermark_image.height * scale_factor)
-                        
-                        # Resize watermark with LANCZOS resampling for quality
-                        if scale_factor < 1.0:
-                            wm = watermark_image.resize((new_wm_width, new_wm_height), Image.LANCZOS)
-                            print(f"[DEBUG] Watermark scaled: {watermark_image.width}x{watermark_image.height} → {new_wm_width}x{new_wm_height} (factor: {scale_factor:.2f}) for image {details_img.width}x{details_img.height}")
-                        else:
-                            wm = watermark_image.copy()
-                            print(f"[DEBUG] Watermark kept at original size: {wm.width}x{wm.height} for image {details_img.width}x{details_img.height}")
-                        
-                        # Apply opacity to watermark while preserving alpha channel integrity
-                        if watermark_opacity < 100:
-                            alpha = wm.split()[3]  # Get alpha channel
-                            # Scale alpha based on opacity percentage
-                            alpha = alpha.point(lambda p: int(p * watermark_opacity / 100))
-                            wm.putalpha(alpha)
-                        
-                        # Calculate watermark position dynamically for consistent placement
-                        # Horizontal: center of image | Vertical: 3/4 down from top
-                        wm_x = max(0, (details_img.width - wm.width) // 2)
-                        wm_y = max(0, int(details_img.height * 0.75) - wm.height // 2)
-                        
-                        # Paste watermark on RGBA layer using alpha mask for fidelity
-                        details_rgba.paste(wm, (wm_x, wm_y), wm)
-                        
-                        # Convert back to RGB for WebP encoding (maintains watermark quality)
-                        details_img = details_rgba.convert("RGB")
+                        # Apply proportional watermark regardless of image size
+                        details_img = self.apply_watermark(details_img, watermark_image, watermark_opacity)
                         
                         details_filename = f"{base_name}.webp"
                         details_path = os.path.join(self.details_output_folder, details_filename)
@@ -1082,6 +1072,9 @@ class ImageBatchProcessor(ctk.CTk):
                                 # Resize to exact dimensions using LANCZOS resampling
                                 thumbnail = thumb_cropped.resize((thumbnail_width, thumbnail_height), Image.LANCZOS)
                         
+                        # Apply proportional watermark to thumbnail as well
+                        thumbnail = self.apply_watermark(thumbnail, watermark_image, watermark_opacity)
+
                         thumbnail_filename = f"{base_name}_thumb.webp"
                         thumbnail_path = os.path.join(self.thumbnail_output_folder, thumbnail_filename)
                         thumbnail.save(thumbnail_path, **thumbnail_save_options)
