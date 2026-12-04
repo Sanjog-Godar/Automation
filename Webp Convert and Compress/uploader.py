@@ -1073,16 +1073,51 @@ class R2Uploader(ctk.CTk):
             messagebox.showinfo("Folder Exists", f"📁 Folder '{new_folder}' already exists.\n\nNavigated into it.")
             return
         
-        # Add to folders list (will be created when uploading)
-        self.r2_folders.append(full_path)
-        self.r2_folders.sort()
-        
-        # Navigate into the new folder
-        self.current_r2_path = full_path
-        self.new_folder_entry.delete(0, "end")
-        self._update_r2_folders_display()
-        
-        messagebox.showinfo("Folder Created", f"✅ Created new folder: {new_folder}\n\n📍 You are now inside this folder.\nYou can upload files here or create subfolders.")
+        if not self.s3_client:
+            messagebox.showerror(
+                "Configuration Error",
+                "R2 client not initialized. Check your .env credentials."
+            )
+            return
+
+        folder_key = f"{full_path}/"
+        self.progress_label.configure(text=f"Creating folder '{new_folder}' in R2...")
+
+        def create_folder_thread():
+            try:
+                # Create a zero-byte folder marker object in R2 so the folder persists
+                self.s3_client.put_object(Bucket=BUCKET_NAME, Key=folder_key, Body=b"")
+
+                def on_success():
+                    if self.r2_objects is None:
+                        self.r2_objects = []
+                    if not any((o.get("key") or o.get("Key")) == folder_key for o in self.r2_objects):
+                        self.r2_objects.append({
+                            "key": folder_key,
+                            "size": 0,
+                            "last_modified": None,
+                        })
+
+                    self.rebuild_folder_cache()
+                    self.save_cache_to_disk()
+
+                    self.current_r2_path = full_path
+                    self.new_folder_entry.delete(0, "end")
+                    self._update_r2_folders_display()
+
+                    messagebox.showinfo(
+                        "Folder Created",
+                        f"✅ Created new folder in R2: {new_folder}\n\n📍 You are now inside this folder.\nYou can upload files here or create subfolders."
+                    )
+
+                self.after(0, on_success)
+
+            except Exception as e:
+                error_msg = str(e)
+                self.after(0, lambda: self.progress_label.configure(text="Failed to create folder"))
+                self.after(0, lambda: messagebox.showerror("R2 Error", f"Failed to create folder in R2: {error_msg}"))
+
+        threading.Thread(target=create_folder_thread, daemon=True).start()
     
     def on_r2_folder_selected(self, choice):
         """Handle R2 folder selection from dropdown"""
@@ -1458,7 +1493,7 @@ class R2Uploader(ctk.CTk):
 
             for obj in self.r2_objects:
                 key = obj.get('key') or obj.get('Key')
-                if not key:
+                if not key or key.endswith('/'):
                     continue
                 filename = os.path.basename(key)
 
