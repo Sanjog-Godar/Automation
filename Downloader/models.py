@@ -51,6 +51,10 @@ class VideoItem:
     retry_count: int = 0
     max_retries: int = 3
     
+    # Media type & photo support
+    media_type: str = "video"  # "video" or "photo"
+    image_urls: List[str] = field(default_factory=list)  # Direct image URLs for photos/carousels
+
     # UI state
     include: bool = True  # Whether to download this video
     download_requested: bool = False  # Queued to download once metadata is ready

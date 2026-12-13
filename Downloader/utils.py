@@ -99,7 +99,7 @@ def detect_platform(url: str) -> str:
         return 'Facebook'
     elif 'reddit.com' in url_lower:
         return 'Reddit'
-    elif 'pinterest.com' in url_lower:
+    elif 'pinterest.com' in url_lower or 'pin.it' in url_lower:
         return 'Pinterest'
     elif 'vimeo.com' in url_lower:
         return 'Vimeo'

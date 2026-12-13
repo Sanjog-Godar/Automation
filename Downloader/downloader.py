@@ -15,6 +15,7 @@ import yt_dlp
 from models import VideoItem, DownloadStatus
 from utils import format_bytes
 from platform_downloaders import try_platform_specific_download
+from photo_downloader import is_direct_image_url, extract_photo_info, download_photos
 
 
 def apply_cookie_options(ydl_opts: Dict[str, Any], settings: Dict[str, Any]) -> None:
@@ -101,6 +102,10 @@ class DownloadManager:
         """
         self._send_progress(video.url, {'status': DownloadStatus.FETCHING})
         
+        if is_direct_image_url(video.url):
+            if self._try_populate_photo_metadata(video, settings):
+                return
+        
         ydl_opts = {
             'quiet': True,
             'no_warnings': True,
@@ -141,6 +146,7 @@ class DownloadManager:
                         raise ValueError("Playlist is empty")
                 
                 # Update video metadata
+                video.media_type = "video"
                 video.title = info.get('title', 'Unknown Title')
                 video.platform = info.get('extractor_key', 'Unknown')
                 video.thumbnail_url = info.get('thumbnail')
@@ -166,6 +172,9 @@ class DownloadManager:
                 })
                 
         except yt_dlp.utils.DownloadError as e:
+            # Fall back to photo extraction for image posts / carousels / direct images
+            if self._try_populate_photo_metadata(video, settings):
+                return
             error_msg = self._format_download_error(str(e))
             video.status = DownloadStatus.FAILED
             video.error_message = error_msg
@@ -175,6 +184,8 @@ class DownloadManager:
             })
         
         except Exception as e:
+            if self._try_populate_photo_metadata(video, settings):
+                return
             error_msg = f"Failed to fetch metadata: {str(e)}"
             video.status = DownloadStatus.FAILED
             video.error_message = error_msg
@@ -182,6 +193,29 @@ class DownloadManager:
                 'status': DownloadStatus.FAILED,
                 'error': error_msg
             })
+
+    def _try_populate_photo_metadata(self, video: VideoItem, settings: Dict[str, Any]) -> bool:
+        """Attempt to resolve a URL as one or more downloadable photos."""
+        photo_info = extract_photo_info(video.url, settings)
+        if not photo_info or not photo_info.get('image_urls'):
+            return False
+
+        video.media_type = "photo"
+        video.image_urls = photo_info['image_urls']
+        video.title = photo_info.get('title') or 'Photo'
+        video.platform = photo_info.get('platform') or video.platform or 'Image'
+        video.thumbnail_url = photo_info.get('thumbnail_url')
+        video.filesize = photo_info.get('filesize')
+        video.duration = None
+        video.available_formats = []
+        video.status = DownloadStatus.READY
+        video.error_message = None
+
+        self._send_progress(video.url, {
+            'status': DownloadStatus.READY,
+            'metadata': video.to_dict()
+        })
+        return True
     
     def _format_download_error(self, error_text: str) -> str:
         """
@@ -260,6 +294,43 @@ class DownloadManager:
             video.reset_progress()
             self._send_progress(video.url, {'status': DownloadStatus.DOWNLOADING})
             
+            # Photo / multi-photo download branch
+            if video.media_type == "photo" and video.image_urls:
+                def on_photo_progress(downloaded: int, total: int, speed: Optional[float]) -> None:
+                    video.downloaded_bytes = downloaded
+                    video.total_bytes = total
+                    video.progress_percent = (downloaded / total * 100.0) if total > 0 else 0.0
+                    video.download_speed = speed
+                    now = time.monotonic()
+                    last_emit = self._last_progress_emit.get(video.url, 0.0)
+                    if now - last_emit >= 0.1:
+                        self._last_progress_emit[video.url] = now
+                        self._send_progress(video.url, {
+                            'status': DownloadStatus.DOWNLOADING,
+                            'progress': video.progress_percent,
+                            'speed': speed,
+                            'downloaded': downloaded,
+                            'total': total,
+                        })
+
+                saved_paths = download_photos(
+                    image_urls=video.image_urls,
+                    title=video.title or 'photo',
+                    download_folder=settings['download_folder'],
+                    progress_callback=on_photo_progress,
+                    cancel_event=cancel_event,
+                )
+                video.output_path = saved_paths[0]
+                video.status = DownloadStatus.COMPLETED
+                video.progress_percent = 100.0
+                msg = f"{len(saved_paths)} photos saved" if len(saved_paths) > 1 else ""
+                self._send_progress(video.url, {
+                    'status': DownloadStatus.COMPLETED,
+                    'output_path': video.output_path,
+                    'message': msg,
+                })
+                return
+
             # Prepare output template
             output_template = os.path.join(
                 settings['download_folder'],

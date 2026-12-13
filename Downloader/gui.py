@@ -146,6 +146,11 @@ class VideoRowWidget(ctk.CTkFrame):
         """Format metadata string for display."""
         parts = []
         
+        if self.video.media_type == "photo":
+            count = len(self.video.image_urls)
+            photo_label = f"📷 {count} Photos" if count > 1 else "📷 Photo"
+            parts.append(photo_label)
+        
         if self.video.platform:
             parts.append(f"📺 {self.video.platform}")
         
@@ -184,7 +189,10 @@ class VideoRowWidget(ctk.CTkFrame):
             self._stop_spinner()
             self.status_label.configure(text="✓ Ready to download", text_color="green")
             self.status_label.grid()
-            self.quality_frame.grid()  # Show quality selector
+            if self.video.media_type != "photo":
+                self.quality_frame.grid()  # Show quality selector for videos
+            else:
+                self.quality_frame.grid_remove()
             
             # Load thumbnail if available
             if self.video.thumbnail_url and not self.thumbnail_image:
@@ -508,7 +516,7 @@ class MultiGrabApp(ctk.CTk):
         # Label
         label = ctk.CTkLabel(
             input_frame,
-            text="Paste video links (one per line, or separated by commas/spaces):",
+            text="Paste video or photo links (one per line, or separated by commas/spaces):",
             font=ctk.CTkFont(size=12)
         )
         label.grid(row=0, column=0, padx=10, pady=(10, 5), sticky="w")

@@ -1885,7 +1885,7 @@ class R2Uploader(ctk.CTk):
             pass
     
     def show_url_results(self, url_data):
-        """Display URL results in a tabular format with editable Title and Base Link fields"""
+        """Display URL results in a tabular format with editable Base Link fields"""
         # Sort url_data by filename (numerical sorting)
         def extract_number(filename):
             """Extract number from filename for sorting"""
@@ -1913,7 +1913,7 @@ class R2Uploader(ctk.CTk):
         
         ctk.CTkLabel(
             header_frame,
-            text=f"Total Bases: {len(sorted_url_data)} | Fill in Title and Base Link, then export to CSV",
+            text=f"Total Bases: {len(sorted_url_data)} | Fill in Base Link, then export to CSV",
             font=ctk.CTkFont(size=13),
             text_color="gray"
         ).pack()
@@ -1934,10 +1934,9 @@ class R2Uploader(ctk.CTk):
         # Header columns with fixed widths
         headers = [
             ("Base", 50),
-            ("title", 220),
-            ("thumbnailUrl", 270),
-            ("fullImageUrl", 270),
-            ("baseLink", 270),
+            ("thumbnailUrl", 320),
+            ("fullImageUrl", 320),
+            ("baseLink", 320),
             ("Paste", 70)
         ]
         
@@ -1970,20 +1969,10 @@ class R2Uploader(ctk.CTk):
             )
             serial_label.pack(side="left", padx=2, pady=6)
             
-            # Title entry (editable)
-            title_entry = ctk.CTkEntry(
-                row_frame,
-                placeholder_text='e.g., "TH16 War Base"',
-                width=220,
-                font=ctk.CTkFont(size=10),
-                height=32
-            )
-            title_entry.pack(side="left", padx=2, pady=6)
-            
             # Thumbnail URL (read-only)
             thumb_entry = ctk.CTkEntry(
                 row_frame,
-                width=270,
+                width=320,
                 font=ctk.CTkFont(family="Consolas", size=9),
                 height=32
             )
@@ -1994,7 +1983,7 @@ class R2Uploader(ctk.CTk):
             # Full Image URL (read-only)
             detail_entry = ctk.CTkEntry(
                 row_frame,
-                width=270,
+                width=320,
                 font=ctk.CTkFont(family="Consolas", size=9),
                 height=32
             )
@@ -2006,7 +1995,7 @@ class R2Uploader(ctk.CTk):
             baselink_entry = ctk.CTkEntry(
                 row_frame,
                 placeholder_text="https://link.clashofclans.com/...",
-                width=270,
+                width=320,
                 font=ctk.CTkFont(family="Consolas", size=9),
                 height=32
             )
@@ -2028,7 +2017,6 @@ class R2Uploader(ctk.CTk):
             # Store widget references
             entry_widgets.append({
                 'serial': i,
-                'title': title_entry,
                 'thumbnail': thumb_entry,
                 'detail': detail_entry,
                 'baselink': baselink_entry
@@ -2048,18 +2036,6 @@ class R2Uploader(ctk.CTk):
             font=ctk.CTkFont(size=14, weight="bold"),
             fg_color="#e67e22",
             hover_color="#d35400"
-        ).pack(side="left", padx=5)
-
-        # Import from .title button (LEFT SIDE - IMPORT)
-        ctk.CTkButton(
-            button_frame,
-            text="📄 Import .title",
-            command=lambda: self.import_from_title(entry_widgets, popup),
-            height=45,
-            width=160,
-            font=ctk.CTkFont(size=14, weight="bold"),
-            fg_color="#8e44ad",
-            hover_color="#6c3483"
         ).pack(side="left", padx=5)
         
         # Export to CSV button
@@ -2099,18 +2075,13 @@ class R2Uploader(ctk.CTk):
         ).pack(side="right", padx=5)
     
     def validate_all_entries(self, entry_widgets):
-        """Validate all Title and Base Link entries"""
-        empty_titles = []
+        """Validate all Base Link entries"""
         empty_baselinks = []
         invalid_baselinks = []
         
         for entry in entry_widgets:
             serial = entry['serial']
-            title = entry['title'].get().strip()
             baselink = entry['baselink'].get().strip()
-            
-            if not title:
-                empty_titles.append(serial)
             
             if not baselink:
                 empty_baselinks.append(serial)
@@ -2118,8 +2089,6 @@ class R2Uploader(ctk.CTk):
                 invalid_baselinks.append(serial)
         
         issues = []
-        if empty_titles:
-            issues.append(f"❌ Empty Titles in rows: {', '.join(map(str, empty_titles))}")
         if empty_baselinks:
             issues.append(f"❌ Empty Base Links in rows: {', '.join(map(str, empty_baselinks))}")
         if invalid_baselinks:
@@ -2212,7 +2181,6 @@ class R2Uploader(ctk.CTk):
             
             # Fill the entry widgets based on serial number
             filled_count = 0
-            title_filled_count = 0
             skipped_count = 0
             
             for widget in entry_widgets:
@@ -2239,22 +2207,10 @@ class R2Uploader(ctk.CTk):
                             baselink_entry.delete(0, 'end')
                             baselink_entry.insert(0, data['baselink'])
                             filled_count += 1
-                    
-                    # Optionally fill title if empty and available
-                    if data['title']:
-                        title_entry = widget['title']
-                        current_title = title_entry.get().strip()
-                        
-                        if not current_title:
-                            title_entry.delete(0, 'end')
-                            title_entry.insert(0, data['title'])
-                            title_filled_count += 1
             
             # Show success message
             message = f"✅ Successfully imported data!\n\n"
             message += f"📋 Base Links filled: {filled_count}\n"
-            if title_filled_count > 0:
-                message += f"📝 Titles filled: {title_filled_count}\n"
             if skipped_count > 0:
                 message += f"⏭️ Skipped (existing): {skipped_count}\n"
             message += f"\nTotal rows in file: {len(imported_data)}"
@@ -2305,17 +2261,13 @@ class R2Uploader(ctk.CTk):
             
             for widget in entry_widgets:
                 serial = widget['serial']
-                title = widget['title'].get().strip()
                 thumbnail_url = widget['thumbnail'].get().strip()
                 detail_url = widget['detail'].get().strip()
                 baselink = widget['baselink'].get().strip()
                 
                 # Create a combined entry with all the data
-                # Format: Title | Thumbnail: URL | Detail: URL | Base: URL
+                # Format: Thumbnail: URL | Detail: URL | Base: URL
                 combined_entry = ""
-                
-                if title:
-                    combined_entry += f"Title: {title}"
                 
                 if thumbnail_url:
                     if combined_entry:
@@ -2414,13 +2366,13 @@ class R2Uploader(ctk.CTk):
         # Validate before export
         empty_count = 0
         for entry in entry_widgets:
-            if not entry['title'].get().strip() or not entry['baselink'].get().strip():
+            if not entry['baselink'].get().strip():
                 empty_count += 1
         
         if empty_count > 0:
             confirm = messagebox.askyesno(
                 "Incomplete Data",
-                f"⚠️ {empty_count} row(s) have empty Title or Base Link fields.\n\n"
+                f"⚠️ {empty_count} row(s) have an empty Base Link field.\n\n"
                 "Do you want to export anyway?"
             )
             if not confirm:
@@ -2441,12 +2393,11 @@ class R2Uploader(ctk.CTk):
                 writer = csv.writer(csvfile)
                 
                 # Write header
-                writer.writerow(['title', 'thumbnailUrl', 'fullImageUrl', 'baseLink'])
+                writer.writerow(['thumbnailUrl', 'fullImageUrl', 'baseLink'])
                 
                 # Write data rows
                 for entry in entry_widgets:
                     writer.writerow([
-                        entry['title'].get().strip(),
                         entry['thumbnail'].get(),
                         entry['detail'].get(),
                         entry['baselink'].get().strip()

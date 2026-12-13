@@ -96,7 +96,7 @@
 
         .table-header {
             display: grid;
-            grid-template-columns: 80px 1fr 100px;
+            grid-template-columns: 80px 1fr 190px;
             background: linear-gradient(135deg, #34495e 0%, #2c3e50 100%);
             padding: 15px 20px;
             border-bottom: 3px solid #2c3e50;
@@ -123,7 +123,8 @@
 
         .row {
             display: grid;
-            grid-template-columns: 80px 1fr 100px;
+            grid-template-columns: 80px 1fr 190px;
+            gap: 10px;
             padding: 12px 20px;
             border-bottom: 2px dashed #bdc3c7;
             align-items: center;
@@ -203,6 +204,40 @@
         .url-input::placeholder {
             color: #95a5a6;
             font-style: italic;
+        }
+
+        .row-actions {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .delete-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 10px 12px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #ffffff;
+            background: linear-gradient(135deg, #c0392b 0%, #e74c3c 100%);
+            border: 3px solid #2c3e50;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.2);
+        }
+
+        .delete-btn:hover {
+            box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.3);
+            transform: translateY(-1px);
+        }
+
+        .delete-btn:active {
+            transform: translateY(1px);
+            box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.2);
         }
 
         .copy-btn {
@@ -465,7 +500,41 @@
                 font-size: 0.9rem;
             }
 
-            .copy-btn {
+            .row-actions {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .delete-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 10px 12px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #ffffff;
+            background: linear-gradient(135deg, #c0392b 0%, #e74c3c 100%);
+            border: 3px solid #2c3e50;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.2);
+        }
+
+        .delete-btn:hover {
+            box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.3);
+            transform: translateY(-1px);
+        }
+
+        .delete-btn:active {
+            transform: translateY(1px);
+            box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.2);
+        }
+
+        .copy-btn {
                 padding: 8px 12px;
                 font-size: 0.8rem;
             }
@@ -490,11 +559,18 @@
             }
 
             .table-header {
-                grid-template-columns: 50px 1fr 50px;
+                grid-template-columns: 50px 1fr 95px;
             }
 
             .row {
-                grid-template-columns: 50px 1fr 50px;
+                grid-template-columns: 50px 1fr 95px;
+                gap: 6px;
+            }
+
+            .delete-btn {
+                padding: 8px;
+                border-width: 2px;
+                font-size: 0.8rem;
             }
 
             .serial-number {
@@ -510,7 +586,41 @@
                 border-width: 2px;
             }
 
-            .copy-btn {
+            .row-actions {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .delete-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 10px 12px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #ffffff;
+            background: linear-gradient(135deg, #c0392b 0%, #e74c3c 100%);
+            border: 3px solid #2c3e50;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.2);
+        }
+
+        .delete-btn:hover {
+            box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.3);
+            transform: translateY(-1px);
+        }
+
+        .delete-btn:active {
+            transform: translateY(1px);
+            box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.2);
+        }
+
+        .copy-btn {
                 padding: 8px;
                 border-width: 2px;
             }
@@ -674,16 +784,54 @@
                     spellcheck="false"
                     autocomplete="off"
                 >
-                <button class="copy-btn" onclick="copyToClipboard(${number}, this)">
-                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
-                    </svg>
-                    <span>Copy</span>
-                    <div class="copy-feedback">✓ Copied!</div>
-                </button>
+                <div class="row-actions">
+                    <button class="copy-btn" onclick="copyToClipboard(${number}, this)">
+                        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
+                        </svg>
+                        <span>Copy</span>
+                        <div class="copy-feedback">✓ Copied!</div>
+                    </button>
+                    <button class="delete-btn" type="button" title="Delete row" onclick="deleteRow(this)">🗑️</button>
+                </div>
             `;
             
             return row;
+        }
+
+        function renumberRows() {
+            const container = document.getElementById('rowsContainer');
+            const rows = container.querySelectorAll('.row');
+            rows.forEach((row, index) => {
+                const newNumber = index + 1;
+                const serialEl = row.querySelector('.serial-number');
+                const inputEl = row.querySelector('.url-input');
+                const copyBtn = row.querySelector('.copy-btn');
+
+                if (serialEl) {
+                    serialEl.textContent = newNumber;
+                }
+                if (inputEl) {
+                    inputEl.id = `input-${newNumber}`;
+                }
+                if (copyBtn) {
+                    copyBtn.setAttribute('onclick', `copyToClipboard(${newNumber}, this)`);
+                }
+            });
+            rowCount = rows.length;
+            updateRowCount();
+        }
+
+        function deleteRow(button) {
+            const row = button.closest('.row');
+            if (!row) return;
+
+            if (lastCopiedButton && row.contains(lastCopiedButton)) {
+                lastCopiedButton = null;
+            }
+
+            row.remove();
+            renumberRows();
         }
 
         function addRows() {
