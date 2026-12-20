@@ -1,0 +1,81 @@
+{
+  "synthetic_setup": {
+    "description": "Semi-transparent rotated 'BASE' text overlay on generated game-style scenes",
+    "frames_used_for_diff": 24,
+    "image_size": [
+      960,
+      600
+    ],
+    "watermark_opacity": 0.35,
+    "text_angle_degrees": 28.0,
+    "seed": 10
+  },
+  "environment": {
+    "python": "3.9.0",
+    "platform": "Windows-10-10.0.26100-SP0",
+    "numpy": "2.0.2",
+    "opencv": "4.13.0",
+    "torch": "2.8.0+cpu",
+    "torch_cuda_available": false,
+    "lama_device": "cpu"
+  },
+  "diff_detection": {
+    "seconds": 5.67,
+    "mask_coverage": 0.09209,
+    "true_coverage_alpha_gt_0.05": 0.07353,
+    "mask_iou_vs_true": 0.7984,
+    "estimated_alpha_mean_on_true_core": 0.3058,
+    "true_alpha_mean_on_true_core": 0.348,
+    "details": {
+      "images_used": 24,
+      "images_skipped": 0,
+      "estimation_size": [
+        960,
+        600
+      ],
+      "peak_channel": 0,
+      "delta_peak_percentile": 0.20175683498382568,
+      "gradient_floor": 0.02,
+      "background_percentile": 50.0,
+      "mask_threshold": 0.06,
+      "dilate_px": 1
+    }
+  },
+  "before": {
+    "psnr_db": 25.71,
+    "ssim": 0.93853,
+    "mean_abs_error_masked": 3.281
+  },
+  "telea_scratches_only": {
+    "psnr_db": 29.009,
+    "ssim": 0.95204,
+    "mean_abs_error_masked": 1.542,
+    "changed_pixels_before_vs_after": 52679,
+    "seconds": 0.52,
+    "passes": 1,
+    "tiles": 2,
+    "changed_pixels_outside_mask": 0
+  },
+  "alpha_backend": {
+    "psnr_db": 33.345,
+    "ssim": 0.97766,
+    "mean_abs_error_masked": 1.24,
+    "changed_pixels_before_vs_after": 47997,
+    "seconds": 0.39,
+    "passes": 1,
+    "tiles": 2,
+    "changed_pixels_outside_mask": 0
+  },
+  "lama_backend": {
+    "psnr_db": 31.087,
+    "ssim": 0.95343,
+    "mean_abs_error_masked": 1.295,
+    "changed_pixels_before_vs_after": 53019,
+    "seconds": 23.61,
+    "passes": 1,
+    "tiles": 2,
+    "changed_pixels_outside_mask": 0
+  },
+  "alpha_residual_lama_loaded": false,
+  "total_seconds": 47.9
+}
